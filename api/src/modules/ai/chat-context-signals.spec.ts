@@ -1,6 +1,7 @@
 import {
   buildDynamicChatContextSection,
   retrieveRelevantConversationMemories,
+  stripTrailingDuplicateUserTurn,
 } from './chat-context-signals';
 import type { ChatMessage } from './ai.types';
 
@@ -44,5 +45,23 @@ describe('chat context signals', () => {
     expect(section).toContain('还没完全接住的线头');
     expect(section).toContain('用户情绪在前');
     expect(section).toContain('自然想起来');
+  });
+
+  it('strips a duplicated trailing user turn before model request assembly', () => {
+    const deduped = stripTrailingDuplicateUserTurn({
+      conversationHistory: [
+        ...history,
+        {
+          role: 'user',
+          content: '你上次说的简历项目经历那块还能继续帮我看看吗？',
+        },
+      ],
+      userMessage: '你上次说的简历项目经历那块还能继续帮我看看吗？',
+    });
+
+    expect(deduped).toHaveLength(history.length);
+    expect(deduped[deduped.length - 1]?.content).toBe(
+      history[history.length - 1]?.content,
+    );
   });
 });

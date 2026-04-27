@@ -218,6 +218,33 @@ export function retrieveRelevantConversationMemories(input: {
   return unique;
 }
 
+export function stripTrailingDuplicateUserTurn(input: {
+  conversationHistory: ChatMessage[];
+  userMessage: string;
+}) {
+  if (!input.conversationHistory.length) {
+    return input.conversationHistory;
+  }
+
+  const lastMessage =
+    input.conversationHistory[input.conversationHistory.length - 1];
+  if (!lastMessage || lastMessage.role !== 'user') {
+    return input.conversationHistory;
+  }
+
+  const normalizedLastMessage = lastMessage.content.trim();
+  const normalizedUserMessage = input.userMessage.trim();
+  if (
+    !normalizedLastMessage ||
+    !normalizedUserMessage ||
+    normalizedLastMessage !== normalizedUserMessage
+  ) {
+    return input.conversationHistory;
+  }
+
+  return input.conversationHistory.slice(0, -1);
+}
+
 export function buildDynamicChatContextSection(input: {
   conversationHistory: ChatMessage[];
   userMessage: string;

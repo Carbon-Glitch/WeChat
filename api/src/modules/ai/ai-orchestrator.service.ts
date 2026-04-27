@@ -26,7 +26,10 @@ import {
 } from './ai.types';
 import { PromptBuilderService } from './prompt-builder.service';
 import { sanitizeAiText } from './ai-text-sanitizer';
-import { buildDynamicChatContextSection } from './chat-context-signals';
+import {
+  buildDynamicChatContextSection,
+  stripTrailingDuplicateUserTurn,
+} from './chat-context-signals';
 import { validateGeneratedSceneOutput } from './moment-output-validator';
 import { MomentGenerationContextService } from './moment-generation-context.service';
 import { buildNativeAudioModelCandidates } from './native-audio-routing';
@@ -1805,7 +1808,10 @@ export class AiOrchestratorService {
     const historyWindow = await this.replyLogicRules.calculateHistoryWindow(
       profile.memory?.forgettingCurve,
     );
-    const includedHistory = conversationHistory.slice(-historyWindow);
+    const includedHistory = stripTrailingDuplicateUserTurn({
+      conversationHistory: conversationHistory.slice(-historyWindow),
+      userMessage,
+    });
     const dynamicChatContextSection = isGroupChat
       ? ''
       : buildDynamicChatContextSection({
@@ -2025,12 +2031,13 @@ export class AiOrchestratorService {
     const historyWindow = await this.replyLogicRules.calculateHistoryWindow(
       profile.memory?.forgettingCurve,
     );
-    const sanitizedHistory = conversationHistory
-      .slice(-historyWindow)
-      .map((m) => ({
-        ...m,
-        content: m.role === 'assistant' ? sanitizeAiText(m.content) : m.content,
-      }));
+    const sanitizedHistory = stripTrailingDuplicateUserTurn({
+      conversationHistory: conversationHistory.slice(-historyWindow),
+      userMessage,
+    }).map((m) => ({
+      ...m,
+      content: m.role === 'assistant' ? sanitizeAiText(m.content) : m.content,
+    }));
     const currentUserMessage: ChatMessage = {
       role: 'user',
       content: userMessage,
