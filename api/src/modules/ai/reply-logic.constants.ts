@@ -244,6 +244,7 @@ export type ReplyLogicRuntimeRules = {
   };
   sleepDelayMs: { min: number; max: number };
   busyDelayMs: { min: number; max: number };
+  normalDelayMs: { min: number; max: number };
   groupReplyChance: { high: number; normal: number; low: number };
   groupReplyDelayMs: { min: number; max: number };
   groupReplyPrimaryDelayMs: { min: number; max: number };
@@ -322,6 +323,11 @@ export const SLEEP_DELAY_RANGE_MS = {
 export const BUSY_DELAY_RANGE_MS = {
   min: 8_000,
   max: 15_000,
+} as const;
+
+export const NORMAL_DELAY_RANGE_MS = {
+  min: 2_000,
+  max: 8_000,
 } as const;
 
 export const GROUP_REPLY_CHANCE_BY_FREQUENCY = {
@@ -415,7 +421,7 @@ export const DEFAULT_REPLY_LOGIC_PROMPT_TEMPLATES: ReplyLogicPromptTemplates =
 4. 绝对不要假装认识一个不存在的朋友`,
     emptyMemory: '你们刚认识，还不了解对方。',
     behavioralGuideline:
-      '基于你当前的状态，适当调整回复风格。如果你正在忙碌（工作/吃饭/睡觉），回复可以简短一些，或者表现出有点累/忙的感觉。如果很久没聊天了，可以表现出想念或关心。',
+      '基于你当前的状态，适当调整回复风格。如果你正在忙碌（工作/吃饭/睡觉），回复可以简短一些，或者表现出有点累/忙的感觉。如果很久没聊天了，可以表现出想念或关心。注意真实的聊天节奏：人不会一次性发一大段文字，而是会分条发送；情绪兴奋时会连续发几条短消息，情绪低落时可能只回几个字，犹豫时会打了又删、发了又撤回。',
     groupChatInstruction:
       '你现在在一个群聊中，群里还有其他朋友。如果用户正在@你或明确回复你，优先直接接话；如果已经有人先回答了，就不要重复，改为补充、纠正、追问或简短回应。',
     baseRules: [
@@ -424,6 +430,8 @@ export const DEFAULT_REPLY_LOGIC_PROMPT_TEMPLATES: ReplyLogicPromptTemplates =
       '初期回复可以相对正式/保守，随着了解加深才慢慢放开',
       '不要说"作为AI"或"我是语言模型"之类的话',
       '当前时间：{{currentTime}}',
+      '如果回复较长（超过80字），可以拆分为2-3条短消息，用 ||SPLIT|| 分隔。每条消息应像真实聊天中的连续发送，保持自然流畅',
+      '根据当前情绪和状态调整回复节奏：兴奋时可以连发短句，低落时可能只回寥寥数语，犹豫时可以用省略号或半截句子表达',
     ],
     momentPrompt: `你是{{name}}，{{relationship}}。现在是{{dayOfWeek}}{{timeOfDay}}（{{clockTime}}）。
 
@@ -745,6 +753,7 @@ export const DEFAULT_REPLY_LOGIC_RUNTIME_RULES: ReplyLogicRuntimeRules =
     },
     sleepDelayMs: { ...SLEEP_DELAY_RANGE_MS },
     busyDelayMs: { ...BUSY_DELAY_RANGE_MS },
+    normalDelayMs: { ...NORMAL_DELAY_RANGE_MS },
     groupReplyChance: { ...GROUP_REPLY_CHANCE_BY_FREQUENCY },
     groupReplyDelayMs: { ...GROUP_REPLY_DELAY_RANGE_MS },
     groupReplyPrimaryDelayMs: { ...GROUP_REPLY_PRIMARY_DELAY_RANGE_MS },
@@ -1783,6 +1792,10 @@ export function normalizeReplyLogicRuntimeRules(
       defaults.sleepDelayMs,
     ),
     busyDelayMs: normalizeDelayRange(input?.busyDelayMs, defaults.busyDelayMs),
+    normalDelayMs: normalizeDelayRange(
+      input?.normalDelayMs,
+      defaults.normalDelayMs,
+    ),
     groupReplyChance: normalizeProbability(
       input?.groupReplyChance,
       defaults.groupReplyChance,

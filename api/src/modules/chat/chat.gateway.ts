@@ -154,6 +154,23 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       .emit('typing_stop', { conversationId: roomId, characterId, stage });
   }
 
+  emitMessageRead(
+    roomId: string,
+    characterId: string,
+    messageId?: string,
+  ) {
+    if (!this.server) {
+      return;
+    }
+
+    this.server.to(roomId).emit('message_read', {
+      conversationId: roomId,
+      characterId,
+      messageId,
+      readAt: new Date().toISOString(),
+    });
+  }
+
   emitConversationUpdated(payload: {
     id: string;
     type: 'direct' | 'group';
@@ -242,12 +259,19 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         return { event: 'message_sent', data: { conversationId: convId } };
       }
 
-      await this.deliverConversationReply(
-        convId,
-        characterId,
-        payload,
-        replyText,
-      );
+      // Normal state: add a realistic read-and-think delay
+      const normalDelay =
+        runtimeRules.normalDelayMs.min +
+        Math.random() *
+          (runtimeRules.normalDelayMs.max - runtimeRules.normalDelayMs.min);
+      setTimeout(() => {
+        void this.deliverConversationReply(
+          convId,
+          characterId,
+          payload,
+          replyText,
+        );
+      }, normalDelay);
       return { event: 'message_sent', data: { conversationId: convId } };
     } catch (err) {
       this.logger.error('Error handling message', err);
@@ -311,26 +335,71 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     payload: SendMessagePayload,
     replyText: string,
   ) {
-    this.emitTypingStart(convId, characterId, 'reply');
-
     try {
       const { messages, scheduledReplyArtifactJobIds } =
         await this.chatService.sendMessageDetailed(convId, payload);
-      const aiReply = messages.find(
+      const characterMessages = messages.filter(
         (message) => message.senderType === 'character',
       );
-      if (aiReply) {
-        const lengthBasis =
-          aiReply.type === 'sticker' ? replyText.length : aiReply.text.length;
-        const delay = Math.min(Math.max(lengthBasis * 16, 400), 3_000);
-        await new Promise((resolve) => setTimeout(resolve, delay));
+
+      if (characterMessages.length > 0) {
+        // Emit 'read' receipt before typing, simulating the character opening the chat
+        this.emitMessageRead(convId, characterId);
+
+        // Read-and-think delay: simulate opening chat + reading message (600-1500ms)
+        const readDelay = 600 + Math.random() * 900;
+        await this.sleep(readDelay);
+
+        this.emitTypingStart(convId, characterId, 'reply');
+
+        // Send character messages one by one with realistic typing intervals
+        for (let i = 0; i < characterMessages.length; i++) {
+          const msg = characterMessages[i];
+          const textLength =
+            msg.type === 'sticker' ? 0 : (msg.text?.length ?? 0);
+
+          // Realistic typing speed:
+          // - Short messages (< 20 chars): fast typing, 25-45ms/char
+          // - Medium messages (20-80 chars): normal, 40-65ms/char
+          // - Long messages (> 80 chars): slower, 55-80ms/char (fatigue effect)
+          // - Caps: 300ms minimum (even for stickers / very short replies)
+          // - Caps: 5s maximum (avoid excessive wait for very long messages)
+          let typingSpeed: number;
+          if (textLength < 20) {
+            typingSpeed = 25 + Math.random() * 20;
+          } else if (textLength <= 80) {
+            typingSpeed = 40 + Math.random() * 25;
+          } else {
+            typingSpeed = 55 + Math.random() * 25;
+          }
+          const typingDelay = Math.min(
+            Math.max(textLength * typingSpeed, 300),
+            5_000,
+          );
+          await this.sleep(typingDelay);
+
+          this.emitThreadMessage(convId, msg);
+
+          // Burst mode: if there are more messages, pause before next typing
+          // Pause varies by message length: longer messages → longer pause to "think"
+          if (i < characterMessages.length - 1) {
+            this.emitTypingStop(convId, characterId, 'reply');
+            const pauseDelay = 1_500 + Math.random() * 2_500 + textLength * 10;
+            await this.sleep(Math.min(pauseDelay, 5_000));
+            this.emitTypingStart(convId, characterId, 'reply');
+          }
+        }
+      }
+
+      // Emit non-character messages (system, user) immediately
+      const otherMessages = messages.filter(
+        (message) => message.senderType !== 'character',
+      );
+      for (const message of otherMessages) {
+        this.emitThreadMessage(convId, message);
       }
 
       this.emitTypingStop(convId, characterId, 'reply');
-
-      for (const message of messages) {
-        this.emitThreadMessage(convId, message);
-      }
 
       void this.chatService.activateReplyArtifactJobs(
         scheduledReplyArtifactJobIds,
@@ -389,5 +458,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
 
     return '消息已送达，但对方暂时无法回复。请稍后再试。';
+  }
+
+  private sleep(durationMs: number) {
+    return new Promise<void>((resolve) => {
+      setTimeout(resolve, Math.max(0, Math.round(durationMs)));
+    });
   }
 }

@@ -138,6 +138,7 @@ type PreparedReplyRequest = {
   currentUserMessage: ChatMessage;
   isGroupChat?: boolean;
   emptyTextFallback?: string;
+  temperature?: number;
 };
 
 type BudgetAwareProviderResult = {
@@ -1325,7 +1326,7 @@ export class AiOrchestratorService {
           instructions: systemPrompt,
           input: [...historyMessages, currentMessage],
           max_output_tokens: 500,
-          temperature: 0.85,
+          temperature: request.temperature ?? 0.85,
         });
 
         const rawText = response.output_text ?? '';
@@ -1366,7 +1367,7 @@ export class AiOrchestratorService {
           currentMessage,
         ],
         max_tokens: 500,
-        temperature: 0.85,
+        temperature: request.temperature ?? 0.85,
       });
 
       const rawText = response.choices[0]?.message?.content ?? '';
@@ -1968,6 +1969,20 @@ export class AiOrchestratorService {
     return scene ? map[scene] : undefined;
   }
 
+  private resolveReplyTemperature(
+    chatContext?: GenerateReplyOptions['chatContext'],
+  ): number {
+    const activity = chatContext?.currentActivity;
+    const baseTemperature = activity === 'working' || activity === 'commuting'
+      ? 0.72
+      : activity === 'sleeping'
+        ? 0.92
+        : 0.85;
+    // Add small random variation (±0.04) for naturalness
+    const variation = (Math.random() - 0.5) * 0.08;
+    return Math.min(Math.max(baseTemperature + variation, 0.5), 1.1);
+  }
+
   async generateReply(
     options: GenerateReplyOptions,
   ): Promise<GenerateReplyResult> {
@@ -2019,6 +2034,7 @@ export class AiOrchestratorService {
       currentUserMessage,
       isGroupChat,
       emptyTextFallback,
+      temperature: this.resolveReplyTemperature(chatContext),
     };
     const billingSource: AiUsageBillingSource = ownerKeyApplied
       ? 'owner_custom'

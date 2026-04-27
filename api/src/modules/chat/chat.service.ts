@@ -1224,18 +1224,26 @@ export class ChatService {
         | 'attachmentPayload'
       >
     > = [];
-    const textMessage = {
-      id: `msg_${Date.now()}_ai_text_${randomUUID().slice(0, 8)}`,
-      conversationId: input.conversationId,
-      senderType: 'character' as const,
-      senderId: input.characterId,
-      senderName: input.characterName,
-      type: 'text' as const,
-      text: input.text,
-      attachmentKind: null as string | null,
-      attachmentPayload: null as string | null,
-    };
-    drafts.push(textMessage);
+
+    // Support burst mode: split long replies by ||SPLIT|| delimiter
+    const textParts = input.text
+      .split('||SPLIT||')
+      .map((part) => part.trim())
+      .filter(Boolean);
+
+    for (let i = 0; i < textParts.length; i++) {
+      drafts.push({
+        id: `msg_${Date.now()}_ai_text_${randomUUID().slice(0, 8)}`,
+        conversationId: input.conversationId,
+        senderType: 'character' as const,
+        senderId: input.characterId,
+        senderName: input.characterName,
+        type: 'text' as const,
+        text: textParts[i],
+        attachmentKind: null as string | null,
+        attachmentPayload: null as string | null,
+      });
+    }
     const deferredImageReply = input.modalities.imagePrompt
       ? {
           conversationId: input.conversationId,
