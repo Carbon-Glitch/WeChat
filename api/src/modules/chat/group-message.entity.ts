@@ -43,4 +43,7 @@ export class GroupMessageEntity {
 
   @DeleteDateColumn()
   deletedAt: Date | null;
+
+  @Column({ type: 'datetime', nullable: true })
+  retractedAt?: Date | null;
 }

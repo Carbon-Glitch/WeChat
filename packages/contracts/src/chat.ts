@@ -204,6 +204,7 @@ export interface GroupMessage {
   type: MessageType;
   attachment?: MessageAttachment;
   createdAt: string;
+  retractedAt?: string;
 }
 
 export type SendGroupMessageRequest =
