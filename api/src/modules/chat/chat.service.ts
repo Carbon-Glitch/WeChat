@@ -855,6 +855,15 @@ export class ChatService {
       (await this.worldOwnerService.getOwnerAiConfig()) ?? undefined;
     const normalizedInput = await this.normalizeOutgoingMessageInput(input);
 
+    // Build conversation history BEFORE saving to DB, to avoid the message
+    // being picked up by ensureConversationHistory and then pushed again.
+    const history = await this.ensureConversationHistory(entity);
+    history.push({
+      role: 'user',
+      content: normalizedInput.promptText,
+      parts: normalizedInput.aiParts,
+    });
+
     const userMsgEntity = this.msgRepo.create({
       id: `msg_${Date.now()}`,
       conversationId: convId,
@@ -901,12 +910,6 @@ export class ChatService {
     }
 
     const userMsg = await this.serializeMessage(userMsgEntity);
-    const history = await this.ensureConversationHistory(entity);
-    history.push({
-      role: 'user',
-      content: resolvedInput.promptText,
-      parts: resolvedInput.aiParts,
-    });
 
     const results: Message[] = [userMsg];
     const charId = entity.participants[0];
