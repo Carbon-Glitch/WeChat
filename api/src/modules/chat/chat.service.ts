@@ -17,6 +17,7 @@ import { ReplyLogicRulesService } from '../ai/reply-logic-rules.service';
 import { sanitizeAiText } from '../ai/ai-text-sanitizer';
 import {
   AiMessagePart,
+  ChatBehaviorMode,
   ChatMessage,
   GenerateReplyResult,
 } from '../ai/ai.types';
@@ -150,7 +151,12 @@ type DeferredAssistantImageReply = {
 
 type SendConversationResult = {
   messages: Message[];
+  replyBehavior?: ChatBehaviorMode;
   scheduledReplyArtifactJobIds?: string[];
+};
+
+type SendConversationOptions = {
+  skipAssistantReply?: boolean;
 };
 
 type ConversationMessageListQuery = {
@@ -819,6 +825,7 @@ export class ChatService {
   async sendMessageDetailed(
     convId: string,
     input: SendConversationMessageInput,
+    options?: SendConversationOptions,
   ): Promise<SendConversationResult> {
     const entity = await this.requireOwnedConversation(convId);
 
@@ -881,12 +888,7 @@ export class ChatService {
     });
 
     const results: Message[] = [userMsg];
-
     const charId = entity.participants[0];
-    const profile = await this.characters.getProfile(charId);
-    if (!profile) {
-      throw new Error(`Profile not found for ${charId}`);
-    }
     void this.cyberAvatar.captureSignal({
       ownerId: owner.id,
       signalType: 'direct_message',
@@ -904,6 +906,18 @@ export class ChatService {
       },
       occurredAt: userMsgEntity.createdAt ?? new Date(),
     });
+
+    if (options?.skipAssistantReply) {
+      this.conversationHistory.set(convId, history);
+      return {
+        messages: results,
+      };
+    }
+
+    const profile = await this.characters.getProfile(charId);
+    if (!profile) {
+      throw new Error(`Profile not found for ${charId}`);
+    }
 
     const charEntity = await this.characters.findById(charId);
     const lastMsg = await this.msgRepo.findOne({
@@ -1128,6 +1142,7 @@ export class ChatService {
         await this.syncNarrativeArc(entity);
         return {
           messages: results,
+          replyBehavior: aiReplyResult?.structuredPlan?.behavior,
           scheduledReplyArtifactJobIds: [scheduledImageJob.id],
         };
       }
@@ -1178,6 +1193,7 @@ export class ChatService {
     await this.syncNarrativeArc(entity);
     return {
       messages: results,
+      replyBehavior: aiReplyResult?.structuredPlan?.behavior,
     };
   }
 

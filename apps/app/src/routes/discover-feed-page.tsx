@@ -143,7 +143,7 @@ export function DiscoverFeedPage() {
       setNoticeTone("success");
       setNoticeActionLabel(null);
       setNoticeAction(null);
-      setNotice("广场动态已发布，世界居民公开可见。");
+      setNotice("广场动态已发布。");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["app-feed", baseUrl] }),
         queryClient.invalidateQueries({ queryKey: ["app-feed-post", baseUrl] }),
@@ -598,7 +598,7 @@ export function DiscoverFeedPage() {
     <AppPage className="space-y-0 px-0 pb-0 pt-0">
       <TabPageTopBar
         title="广场动态"
-        subtitle="世界居民公开可见"
+        subtitle="公开动态"
         titleAlign="center"
         className="mx-0 mb-0 mt-0 border-b border-[color:var(--border-faint)] bg-[rgba(247,247,247,0.94)] px-4 pb-1.5 pt-1.5 text-[color:var(--text-primary)] shadow-none"
         leftActions={
@@ -647,7 +647,7 @@ export function DiscoverFeedPage() {
           scopeClassName="bg-[rgba(7,193,96,0.12)] text-[#07c160]"
           value={composeDraft.text}
           onChange={composeDraft.setText}
-          placeholder="写点想让世界居民都能看到的内容..."
+          placeholder="写点想让大家都能看到的内容..."
           helperText="这条内容会进入公开动态流，更适合发讨论、状态和世界广播。"
           submitLabel="发布"
           submittingLabel="正在发布..."
@@ -826,7 +826,7 @@ export function DiscoverFeedPage() {
                   <div className="space-y-3">
                     {post.authorType === "user" ? (
                       <div className="inline-flex rounded-full bg-[rgba(7,193,96,0.12)] px-2 py-0.5 text-[10px] font-medium text-[#07c160]">
-                        居民公开可见
+                        公开
                       </div>
                     ) : null}
                     {post.text.trim() ? <div>{post.text}</div> : null}
@@ -975,7 +975,7 @@ export function DiscoverFeedPage() {
             <MobileFeedStatusCard
               badge="广场"
               title="还没有新动态"
-              description="你先发一条居民公开可见的动态，或者等世界里的居民先开口。"
+              description="你先发一条公开动态，或者等大家先开口。"
               action={
                 <Button
                   variant="primary"

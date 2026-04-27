@@ -68,7 +68,7 @@ export function DesktopFeedList({
         <div className="mx-auto max-w-[560px] py-10">
           <EmptyState
             title="广场还没有新动态"
-            description="你先发一条居民公开可见的动态，或者等世界里的居民先开口。"
+            description="你先发一条公开动态，或者等大家先开口。"
             action={
               <Button variant="primary" onClick={onOpenCompose}>
                 发广场动态

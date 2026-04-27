@@ -129,7 +129,7 @@ export function DesktopFeedDetailPanel({
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[color:var(--text-muted)]">
                     <span>{formatTimestamp(post.createdAt)}</span>
-                    <span>居民公开可见</span>
+                    <span>公开</span>
                   </div>
                 </div>
               </div>

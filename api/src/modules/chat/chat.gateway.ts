@@ -10,7 +10,7 @@ import {
 import { Inject, Logger, forwardRef } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { ChatService } from './chat.service';
-import { AiProviderAuthError } from '../ai/ai.types';
+import { AiProviderAuthError, ChatBehaviorMode } from '../ai/ai.types';
 import { ReplyLogicRulesService } from '../ai/reply-logic-rules.service';
 import type {
   ContactCardAttachment,
@@ -88,6 +88,12 @@ const configuredSocketOrigins = process.env.CORS_ALLOWED_ORIGINS?.split(',')
   .map((value) => value.trim())
   .filter(Boolean);
 
+type PendingDirectTurn = {
+  characterId: string;
+  payload: SendMessagePayload;
+  timer: ReturnType<typeof setTimeout>;
+};
+
 @WebSocketGateway({
   cors: {
     origin:
@@ -102,6 +108,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
 
   private readonly logger = new Logger(ChatGateway.name);
+  private readonly pendingDirectTurns = new Map<string, PendingDirectTurn>();
 
   constructor(
     @Inject(forwardRef(() => ChatService))
@@ -207,6 +214,16 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       const activity = await this.chatService.getCharacterActivity(characterId);
       const runtimeRules = await this.replyLogicRules.getRules();
+      if (
+        this.isAggregatableDirectText(payload) &&
+        activity !== 'sleeping' &&
+        !['working', 'commuting'].includes(activity ?? '')
+      ) {
+        await this.queueDirectTextTurn(convId, characterId, payload);
+        return { event: 'message_sent', data: { conversationId: convId } };
+      }
+
+      await this.flushPendingDirectTurn(convId, 'non_text_message');
       if (activity === 'sleeping') {
         await this.emitSystemMessage(convId, [
           ...runtimeRules.sleepHintMessages,
@@ -315,13 +332,20 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       this.emitTypingStart(convId, characterId, 'reply');
 
-      const { messages, scheduledReplyArtifactJobIds } =
+      const { messages, replyBehavior, scheduledReplyArtifactJobIds } =
         await this.chatService.sendMessageDetailed(convId, payload);
       const characterMessages = messages.filter(
         (message) => message.senderType === 'character',
       );
+      const otherMessages = messages.filter(
+        (message) => message.senderType !== 'character',
+      );
+      for (const message of otherMessages) {
+        this.emitThreadMessage(convId, message);
+      }
 
       if (characterMessages.length > 0) {
+        await this.applyBehaviorPrelude(convId, characterId, replyBehavior);
         // Send character messages one by one with realistic typing intervals
         for (let i = 0; i < characterMessages.length; i++) {
           const msg = characterMessages[i];
@@ -346,7 +370,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
             Math.max(textLength * typingSpeed, 300),
             5_000,
           );
-          await this.sleep(typingDelay);
+          await this.sleep(
+            this.resolveBehaviorTypingDelay(typingDelay, replyBehavior),
+          );
 
           this.emitThreadMessage(convId, msg);
 
@@ -354,19 +380,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
           // Pause varies by message length: longer messages → longer pause to "think"
           if (i < characterMessages.length - 1) {
             this.emitTypingStop(convId, characterId, 'reply');
-            const pauseDelay = 1_500 + Math.random() * 2_500 + textLength * 10;
+            const pauseDelay = this.resolveBehaviorPauseDelay(
+              1_500 + Math.random() * 2_500 + textLength * 10,
+              replyBehavior,
+            );
             await this.sleep(Math.min(pauseDelay, 5_000));
             this.emitTypingStart(convId, characterId, 'reply');
           }
         }
-      }
-
-      // Emit non-character messages (system, user) immediately
-      const otherMessages = messages.filter(
-        (message) => message.senderType !== 'character',
-      );
-      for (const message of otherMessages) {
-        this.emitThreadMessage(convId, message);
       }
 
       this.emitTypingStop(convId, characterId, 'reply');
@@ -434,5 +455,112 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return new Promise<void>((resolve) => {
       setTimeout(resolve, Math.max(0, Math.round(durationMs)));
     });
+  }
+
+  private isAggregatableDirectText(
+    payload: SendMessagePayload,
+  ): payload is Extract<SendMessagePayload, { type?: 'text'; text: string }> {
+    const type = payload.type ?? 'text';
+    return type === 'text' && Boolean(payload.text?.trim());
+  }
+
+  private async queueDirectTextTurn(
+    convId: string,
+    characterId: string,
+    payload: SendMessagePayload,
+  ) {
+    await this.flushPendingDirectTurn(convId, 'continued_user_input');
+
+    const quietWindowMs = this.resolveQuietWindowMs(payload);
+    const timer = setTimeout(() => {
+      this.pendingDirectTurns.delete(convId);
+      void this.deliverConversationReply(convId, characterId, payload);
+    }, quietWindowMs);
+
+    this.pendingDirectTurns.set(convId, {
+      characterId,
+      payload,
+      timer,
+    });
+  }
+
+  private async flushPendingDirectTurn(convId: string, reason: string) {
+    const pending = this.pendingDirectTurns.get(convId);
+    if (!pending) {
+      return;
+    }
+
+    clearTimeout(pending.timer);
+    this.pendingDirectTurns.delete(convId);
+    try {
+      const result = await this.chatService.sendMessageDetailed(
+        convId,
+        pending.payload,
+        {
+          skipAssistantReply: true,
+        },
+      );
+      for (const message of result.messages) {
+        this.emitThreadMessage(convId, message);
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Failed to persist pending direct turn (${reason}): ${this.describeReplyFailure(error)}`,
+      );
+      this.emitConversationError(convId, this.describeReplyFailure(error));
+    }
+  }
+
+  private resolveQuietWindowMs(payload: SendMessagePayload) {
+    const text =
+      'text' in payload && payload.text ? payload.text.trim() : '';
+    const base =
+      text.length <= 8 ? 1_200 : text.length <= 40 ? 1_700 : 2_200;
+    return base + Math.random() * 700;
+  }
+
+  private async applyBehaviorPrelude(
+    convId: string,
+    characterId: string,
+    behavior?: ChatBehaviorMode,
+  ) {
+    if (behavior === 'VULNERABLE' || behavior === 'RETRACT') {
+      this.emitTypingStop(convId, characterId, 'reply');
+      await this.sleep(1_200 + Math.random() * 2_400);
+      this.emitTypingStart(convId, characterId, 'reply');
+    }
+
+    if (behavior === 'COLD') {
+      await this.sleep(1_500 + Math.random() * 2_500);
+    }
+  }
+
+  private resolveBehaviorTypingDelay(
+    typingDelay: number,
+    behavior?: ChatBehaviorMode,
+  ) {
+    if (behavior === 'COLD') {
+      return Math.min(typingDelay * 1.7 + 800, 7_500);
+    }
+    if (behavior === 'BURST') {
+      return Math.max(typingDelay * 0.65, 250);
+    }
+    if (behavior === 'VULNERABLE') {
+      return Math.min(typingDelay * 1.25 + 500, 6_500);
+    }
+    return typingDelay;
+  }
+
+  private resolveBehaviorPauseDelay(
+    pauseDelay: number,
+    behavior?: ChatBehaviorMode,
+  ) {
+    if (behavior === 'BURST') {
+      return 500 + Math.random() * 1_500;
+    }
+    if (behavior === 'COLD') {
+      return pauseDelay + 1_500;
+    }
+    return pauseDelay;
   }
 }

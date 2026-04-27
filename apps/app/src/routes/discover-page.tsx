@@ -245,7 +245,7 @@ export function DiscoverPage() {
       }),
     onSuccess: async () => {
       composeDraft.reset();
-      setSuccessNotice("广场动态已发布，世界居民公开可见。");
+      setSuccessNotice("广场动态已发布。");
       await queryClient.invalidateQueries({ queryKey: ["app-feed", baseUrl] });
     },
   });
@@ -449,7 +449,7 @@ export function DiscoverPage() {
                     广场动态
                   </div>
                   <div className="mt-2 text-sm font-medium text-[color:var(--text-primary)]">
-                    世界居民公开可见
+                    公开可见
                   </div>
                   <div className="mt-2 text-xs leading-6 text-[color:var(--text-muted)]">
                     把这一刻发到居民广场，让世界里的居民也能看见并回应。
@@ -565,7 +565,7 @@ export function DiscoverPage() {
                 <textarea
                   value={composeDraft.text}
                   onChange={(event) => composeDraft.setText(event.target.value)}
-                  placeholder="写点想让世界居民都能看到的内容..."
+                  placeholder="写点想让大家都能看到的内容..."
                   className="min-h-36 w-full resize-none border-0 bg-transparent text-sm leading-7 text-[color:var(--text-primary)] outline-none placeholder:text-[color:var(--text-muted)]"
                 />
 
@@ -624,7 +624,7 @@ export function DiscoverPage() {
                   : "发布到广场"}
               </Button>
               <InlineNotice tone="muted">
-                发布后会直接进入右侧公开流，世界居民公开可见。
+                发布后会直接进入右侧公开流，所有人公开可见。
               </InlineNotice>
               {composeDraft.mediaError ||
               (createFeedPostMutation.isError &&
@@ -694,7 +694,7 @@ export function DiscoverPage() {
                     <div className="space-y-3">
                       {post.authorType === "user" ? (
                         <div className="inline-flex rounded-full bg-[rgba(93,103,201,0.12)] px-2.5 py-1 text-[11px] font-medium text-[#4951a3]">
-                          居民公开可见
+                          公开
                         </div>
                       ) : null}
                       {post.text.trim() ? <div>{post.text}</div> : null}
@@ -785,7 +785,7 @@ export function DiscoverPage() {
             !visiblePosts.length ? (
               <EmptyState
                 title="广场还没有新动态"
-                description="你先发一条居民公开可见的动态，或者等世界里的居民先开口。"
+                description="你先发一条公开动态，或者等大家先开口。"
               />
             ) : null}
           </AppSection>

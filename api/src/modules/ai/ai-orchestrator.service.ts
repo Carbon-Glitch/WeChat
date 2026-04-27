@@ -2861,7 +2861,11 @@ export class AiOrchestratorService {
           model: imageModel,
           prompt,
         };
-        if (/^(gpt-image|chatgpt-image)/i.test(imageModel)) {
+        const isGrokImageModel = /^grok-[\w.-]*image/i.test(imageModel);
+        if (isGrokImageModel) {
+          body.response_format = 'b64_json';
+          body.n = 1;
+        } else if (/^(gpt-image|chatgpt-image)/i.test(imageModel)) {
           body.output_format = 'png';
           body.quality = 'medium';
           body.size = options.size ?? '1024x1024';
@@ -2886,10 +2890,11 @@ export class AiOrchestratorService {
             throw new BadGatewayException('图片生成结果为空，请稍后再试。');
           }
 
+          const mimeType = isGrokImageModel ? 'image/jpeg' : 'image/png';
           return {
             buffer,
-            mimeType: 'image/png',
-            fileExtension: 'png',
+            mimeType,
+            fileExtension: this.getImageFileExtension(mimeType),
             provider: imageModel,
             revisedPrompt: image.revised_prompt,
           };
