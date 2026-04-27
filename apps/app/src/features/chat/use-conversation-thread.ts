@@ -30,6 +30,7 @@ import {
   onChatMessage,
   onConversationUpdated,
   onMessageRead,
+  onMessageRetracted,
   onTypingStart,
   onTypingStop,
 } from "../../lib/socket";
@@ -280,6 +281,20 @@ export function useConversationThread(conversationId: string) {
       );
     });
 
+    const offMessageRetracted = onMessageRetracted((payload) => {
+      if (payload.conversationId !== conversationId) {
+        return;
+      }
+
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === payload.messageId
+            ? { ...message, retractedAt: payload.retractedAt }
+            : message,
+        ),
+      );
+    });
+
     const offConversationUpdated = onConversationUpdated((payload) => {
       if (payload.id !== conversationId) {
         return;
@@ -302,6 +317,7 @@ export function useConversationThread(conversationId: string) {
       offTypingStart();
       offTypingStop();
       offMessageRead();
+      offMessageRetracted();
       offConversationUpdated();
       offError();
     };

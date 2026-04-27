@@ -158,6 +158,7 @@ export interface Message {
   text: string;
   attachment?: MessageAttachment;
   createdAt: Date;
+  retractedAt?: Date;
 }
 
 export interface GroupMessage {
@@ -180,6 +181,7 @@ export interface GroupMessage {
   text: string;
   attachment?: MessageAttachment;
   createdAt: Date;
+  retractedAt?: Date;
 }
 
 export interface Group {

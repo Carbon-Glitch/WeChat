@@ -5485,6 +5485,12 @@ function resolveGroupRelaySummary(message: ChatRenderableMessage) {
 }
 
 function resolveRenderableMessageText(message: ChatRenderableMessage) {
+  if (message.retractedAt) {
+    return message.senderType === "user"
+      ? "你撤回了一条消息"
+      : "对方撤回了一条消息";
+  }
+
   const isSystem = message.type === "system" || message.senderType === "system";
   if (message.senderType === "user" && !isSystem) {
     return extractChatReplyMetadata(message.text).body.trim();

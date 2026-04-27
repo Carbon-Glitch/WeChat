@@ -173,6 +173,22 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     });
   }
 
+  emitMessageRetracted(
+    roomId: string,
+    messageId: string,
+    retractedAt: string,
+  ) {
+    if (!this.server) {
+      return;
+    }
+
+    this.server.to(roomId).emit('message_retracted', {
+      conversationId: roomId,
+      messageId,
+      retractedAt,
+    });
+  }
+
   emitConversationUpdated(payload: {
     id: string;
     type: 'direct' | 'group';
@@ -391,6 +407,25 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
 
       this.emitTypingStop(convId, characterId, 'reply');
+
+      // RETRACT behavior: retract the last character message after a delay
+      if (replyBehavior === 'RETRACT' && characterMessages.length > 0) {
+        const lastMessage = characterMessages[characterMessages.length - 1];
+        const retractDelayMs = 5_000 + Math.random() * 10_000;
+        setTimeout(() => {
+          void this.chatService
+            .retractMessage(convId, lastMessage.id)
+            .then((retracted) => {
+              if (retracted?.retractedAt) {
+                this.emitMessageRetracted(
+                  convId,
+                  lastMessage.id,
+                  retracted.retractedAt.toISOString(),
+                );
+              }
+            });
+        }, retractDelayMs);
+      }
 
       void this.chatService.activateReplyArtifactJobs(
         scheduledReplyArtifactJobIds,

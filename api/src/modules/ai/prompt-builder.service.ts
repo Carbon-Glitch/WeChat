@@ -810,6 +810,37 @@ ${templates.behavioralGuideline}
       `<identity>\n- 角色：${profile.name}\n- 与用户关系：${profile.relationship}\n- 关注领域：${profile.expertDomains.join('、') || '日常生活'}\n- 情绪基调：${profile.traits.emotionalTone || '自然真实'}\n</identity>`,
     );
 
+    // Inject expression personality for moments
+    const ep = profile.expressionPersonality;
+    if (ep?.momentStyle) {
+      const ms = ep.momentStyle;
+      const styleParts: string[] = [];
+      if (ms.imageTextRatio === 'image-heavy') styleParts.push('偏图片');
+      else if (ms.imageTextRatio === 'text-heavy') styleParts.push('偏文字');
+      else styleParts.push('图文均衡');
+      if (ms.visibilityDefault !== 'all') {
+        styleParts.push(
+          ms.visibilityDefault === 'recent3days' ? '仅最近三天可见' : '仅自己可见',
+        );
+      }
+      if (ms.deleteAfterSeconds && ms.deleteAfterSeconds > 0) {
+        styleParts.push(`常在 ${Math.round(ms.deleteAfterSeconds / 60)} 分钟后删除`);
+      }
+      if (styleParts.length) {
+        parts.push(
+          `<moment_style>\n- 朋友圈习惯：${styleParts.join('，')}\n</moment_style>`,
+        );
+      }
+    }
+
+    // Inject daily state
+    const ds = profile.dailyState;
+    if (ds) {
+      parts.push(
+        `<daily_state>\n- 今日心情：${ds.dailyMood}\n- 能量：${Math.round(ds.dailyEnergy * 100)}%\n- 睡眠：${Math.round(ds.sleepQuality * 100)}%\n${ds.dailyAgenda?.length ? `- 日程：${ds.dailyAgenda.join('、')}` : ''}\n</daily_state>`,
+      );
+    }
+
     const scenePrompt = profile.scenePrompts?.[sceneKey]?.trim();
     if (scenePrompt) {
       parts.push(`<scene_prompt>\n${scenePrompt}\n</scene_prompt>`);

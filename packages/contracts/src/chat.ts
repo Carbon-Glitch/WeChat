@@ -73,6 +73,7 @@ export interface Message {
   text: string;
   attachment?: MessageAttachment;
   createdAt: string;
+  retractedAt?: string;
 }
 
 export interface Conversation {

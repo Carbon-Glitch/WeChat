@@ -6,6 +6,7 @@ import {
   type ConversationUpdatedPayload,
   type JoinConversationPayload,
   type MessageReadPayload,
+  type MessageRetractedPayload,
   type RealtimeChatMessage,
   type SendMessagePayload,
   type TypingPayload,
@@ -99,6 +100,14 @@ export function onMessageRead(handler: (payload: MessageReadPayload) => void) {
   const active = getChatSocket();
   active.on(CHAT_EVENTS.messageRead, handler);
   return () => active.off(CHAT_EVENTS.messageRead, handler);
+}
+
+export function onMessageRetracted(
+  handler: (payload: MessageRetractedPayload) => void,
+) {
+  const active = getChatSocket();
+  active.on(CHAT_EVENTS.messageRetracted, handler);
+  return () => active.off(CHAT_EVENTS.messageRetracted, handler);
 }
 
 export function onChatError(handler: (message: string) => void) {

@@ -54,5 +54,5 @@ export function buildCloudDataSourceOptions(config: ConfigReader): DataSourceOpt
 }
 
 export function buildCloudTypeOrmOptions(config: ConfigReader): TypeOrmModuleOptions {
-  return buildCloudDataSourceOptions(config);
+  return buildCloudDataSourceOptions(config) as TypeOrmModuleOptions;
 }

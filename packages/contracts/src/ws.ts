@@ -19,6 +19,7 @@ export const CHAT_EVENTS = {
   typingStop: "typing_stop",
   conversationUpdated: "conversation_updated",
   messageRead: "message_read",
+  messageRetracted: "message_retracted",
   error: "error",
 } as const;
 
@@ -109,6 +110,12 @@ export interface MessageReadPayload {
   characterId: string;
   messageId?: string;
   readAt: string;
+}
+
+export interface MessageRetractedPayload {
+  conversationId: string;
+  messageId: string;
+  retractedAt: string;
 }
 
 export interface ChatErrorPayload {

@@ -41,4 +41,7 @@ export class MessageEntity {
 
   @DeleteDateColumn()
   deletedAt: Date | null;
+
+  @Column({ type: 'datetime', nullable: true })
+  retractedAt?: Date | null;
 }

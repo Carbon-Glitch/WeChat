@@ -448,6 +448,27 @@ export class ChatService {
     return this.serializeMessage(recalled);
   }
 
+  async retractMessage(
+    convId: string,
+    messageId: string,
+  ): Promise<Message | null> {
+    const message = await this.msgRepo.findOneBy({
+      id: messageId,
+      conversationId: convId,
+    });
+
+    if (!message) {
+      return null;
+    }
+
+    const retracted = await this.msgRepo.save({
+      ...message,
+      retractedAt: new Date(),
+    });
+
+    return this.serializeMessage(retracted);
+  }
+
   async deleteConversationMessage(
     convId: string,
     messageId: string,
