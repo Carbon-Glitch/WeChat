@@ -227,13 +227,74 @@ export function buildNpcStatePromptSection(profile: PersonalityProfile) {
     (key) => `${key}=${state[key].toFixed(2)}`,
   ).join(', ');
 
-  return `<npc_state_vector>
-- 当前 8 维状态：${vectorLine}
-- 关系阶段：${resolveRelationshipStage(state)}
-${cues.map((cue) => `- ${cue}`).join('\n')}
-- 本轮回复后必须给出 stateDelta；单维度变化不超过 ±0.3，通常只有 2-3 项非 0。
-- stateDelta 是内部状态，不要在聊天内容里解释数值、阶段或系统规则。
-</npc_state_vector>`;
+  const parts: string[] = [
+    `- 当前 8 维状态：${vectorLine}`,
+    `- 关系阶段：${resolveRelationshipStage(state)}`,
+    ...cues.map((cue) => `- ${cue}`),
+  ];
+
+  // Growth arc (narrative layer over state vector)
+  const arc = profile.growthArc;
+  if (arc) {
+    parts.push(`- 成长阶段：${arc.currentStage}（进度 ${Math.round(arc.stageProgress * 100)}%）`);
+    if (arc.currentGoals?.length) {
+      parts.push(`- 当前目标：${arc.currentGoals.join('；')}`);
+    }
+    if (arc.currentStruggles?.length) {
+      parts.push(`- 当前挣扎：${arc.currentStruggles.join('；')}`);
+    }
+  }
+
+  // Daily state (ephemeral mood/energy)
+  const ds = profile.dailyState;
+  if (ds) {
+    parts.push(`- 今日状态：${ds.dailyMood}（能量 ${Math.round(ds.dailyEnergy * 100)}%，睡眠 ${Math.round(ds.sleepQuality * 100)}%）`);
+    if (ds.dailyAgenda?.length) {
+      parts.push(`- 今日日程：${ds.dailyAgenda.join('、')}`);
+    }
+  }
+
+  // Expression personality (chat/moment behavior habits)
+  const ep = profile.expressionPersonality;
+  if (ep) {
+    const habits = ep.chatHabits;
+    if (habits) {
+      const habitDescs: string[] = [];
+      if (habits.retractProbability > 0.1) habitDescs.push(`撤回概率 ${Math.round(habits.retractProbability * 100)}%`);
+      if (habits.burstSendProbability > 0.1) habitDescs.push(`连发概率 ${Math.round(habits.burstSendProbability * 100)}%`);
+      if (habits.editWithinSeconds > 0) habitDescs.push(`常在 ${habits.editWithinSeconds} 秒内修改`);
+      if (habitDescs.length) {
+        parts.push(`- 聊天习惯：${habitDescs.join('，')}`);
+      }
+    }
+    if (ep.vulnerabilityTriggers?.length) {
+      parts.push(`- 脆弱触发器：${ep.vulnerabilityTriggers.join('、')}`);
+    }
+  }
+
+  // Social ledger (unresolved threads & secrets)
+  const sl = profile.socialLedger;
+  if (sl) {
+    const urgentThreads = sl.unresolvedThreads
+      ?.filter((t) => t.urgency > 0.5)
+      .map((t) => t.topic);
+    if (urgentThreads?.length) {
+      parts.push(`- 未放下的线：${urgentThreads.join('、')}`);
+    }
+    const hiddenSecrets = sl.secrets
+      ?.filter((s) => !s.revealedToUser && s.willingnessToReveal < 0.5)
+      .map((s) => s.content);
+    if (hiddenSecrets?.length) {
+      parts.push(`- 还在守着的秘密：${hiddenSecrets.join('、')}`);
+    }
+  }
+
+  parts.push(
+    '- 本轮回复后必须给出 stateDelta；单维度变化不超过 ±0.3，通常只有 2-3 项非 0。',
+    '- stateDelta 是内部状态，不要在聊天内容里解释数值、阶段或系统规则。',
+  );
+
+  return `<npc_state_vector>\n${parts.join('\n')}\n</npc_state_vector>`;
 }
 
 export function structuredPlanToReplyText(plan: StructuredReplyPlan) {

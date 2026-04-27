@@ -157,6 +157,7 @@ export type ChatRenderableMessage = {
   attachment?: MessageAttachment;
   createdAt: string;
   localStatus?: ChatLocalMessageStatus;
+  readAt?: string;
 };
 
 type OpenableAttachment =
@@ -3107,6 +3108,18 @@ export function ChatMessageList({
                           重试
                         </button>
                       ) : null}
+                    </div>
+                  ) : null}
+                  {isUser && !selectionMode && !message.localStatus && message.readAt ? (
+                    <div
+                      className={cn(
+                        "px-1 text-[#8c8c8c]",
+                        isDesktop
+                          ? "mt-1 text-[11px]"
+                          : "mt-px px-0.5 text-[10px]",
+                      )}
+                    >
+                      已读
                     </div>
                   ) : null}
                 </div>

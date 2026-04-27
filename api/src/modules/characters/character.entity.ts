@@ -1,4 +1,4 @@
-import { Entity, PrimaryColumn, Column } from 'typeorm';
+import { Entity, PrimaryColumn, Column, DeleteDateColumn } from 'typeorm';
 import type { PersonalityProfile } from '../ai/ai.types';
 
 @Entity('characters')
@@ -88,6 +88,28 @@ export class CharacterEntity {
   @Column({ default: 'auto' })
   activityMode: string;
 
+  // Daily state: regenerated each day by scheduler
+  @Column({ type: 'float', nullable: true })
+  dailyMood?: number; // 0-100
+
+  @Column({ type: 'float', nullable: true })
+  dailyEnergy?: number; // 0-100
+
+  @Column({ type: 'float', nullable: true })
+  sleepQualityLastNight?: number; // 0-100
+
+  @Column('simple-json', { nullable: true })
+  dailyAgenda?: Array<{
+    hourStart: number;
+    hourEnd: number;
+    activity: string;
+    location?: string;
+    moodExpected: number;
+  }>;
+
+  @Column({ type: 'datetime', nullable: true })
+  dailyStateGeneratedAt?: Date;
+
   @Column({ default: 'inherit_default' })
   modelRoutingMode: string;
 
@@ -102,4 +124,7 @@ export class CharacterEntity {
 
   @Column('text', { nullable: true })
   modelRoutingNotes?: string | null;
+
+  @DeleteDateColumn()
+  deletedAt?: Date;
 }

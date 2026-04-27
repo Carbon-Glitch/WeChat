@@ -222,6 +222,67 @@ export interface PersonalityProfile {
   wechatSyncImport?: WechatSyncImportMetadataValue;
   stateVector?: NpcStateVector;
   stateUpdatedAt?: string;
+
+  // Expression personality: how the NPC behaves in chat and moments
+  expressionPersonality?: {
+    momentStyle: {
+      imageTextRatio: 'image-heavy' | 'text-heavy' | 'balanced';
+      preferredHours: number[];
+      deleteAfterSeconds?: number;
+      visibilityDefault: 'all' | 'recent3days' | 'self';
+    };
+    chatHabits: {
+      retractProbability: number;
+      typingThenCancelProbability: number;
+      burstSendProbability: number;
+      editWithinSeconds: number;
+    };
+    vulnerabilityTriggers: string[];
+  };
+
+  // Growth arc: relationship stage and life narrative
+  growthArc?: {
+    currentStage:
+      | 'stranger'
+      | 'acquaintance'
+      | 'friend'
+      | 'close'
+      | 'intimate'
+      | 'conflict'
+      | 'reconcile'
+      | 'distant';
+    stageProgress: number;
+    currentGoals: string[];
+    currentStruggles: string[];
+  };
+
+  // Social ledger: memory of unresolved threads and impressions
+  socialLedger?: {
+    unresolvedThreads: Array<{
+      topic: string;
+      createdAt: string;
+      urgency: number;
+    }>;
+    impressions: Array<{
+      label: string;
+      confidence: number;
+      formedAt: string;
+    }>;
+    secrets: Array<{
+      content: string;
+      willingnessToReveal: number;
+      revealedToUser: boolean;
+    }>;
+  };
+
+  // Daily state: ephemeral mood, energy and agenda
+  dailyState?: {
+    dailyMood: string;
+    dailyEnergy: number;
+    dailyAgenda: string[];
+    sleepQuality: number;
+    updatedAt: string;
+  };
 }
 
 export interface ChatMessage {

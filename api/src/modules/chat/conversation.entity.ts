@@ -1,4 +1,5 @@
-import { Entity, PrimaryColumn, Column, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
+import { Entity, PrimaryColumn, Column, CreateDateColumn, UpdateDateColumn, DeleteDateColumn, Index, OneToMany } from 'typeorm';
+import { MessageEntity } from './message.entity';
 
 @Entity('conversations')
 @Index(['ownerId', 'lastActivityAt'])
@@ -60,6 +61,12 @@ export class ConversationEntity {
   @CreateDateColumn()
   createdAt: Date;
 
+  @OneToMany(() => MessageEntity, (message) => message.conversation)
+  messages: MessageEntity[];
+
   @UpdateDateColumn()
   updatedAt: Date;
+
+  @DeleteDateColumn()
+  deletedAt: Date | null;
 }

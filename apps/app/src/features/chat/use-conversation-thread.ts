@@ -29,6 +29,7 @@ import {
   onChatError,
   onChatMessage,
   onConversationUpdated,
+  onMessageRead,
   onTypingStart,
   onTypingStop,
 } from "../../lib/socket";
@@ -261,6 +262,24 @@ export function useConversationThread(conversationId: string) {
       }
     });
 
+    const offMessageRead = onMessageRead((payload) => {
+      if (payload.conversationId !== conversationId) {
+        return;
+      }
+
+      setMessages((current) =>
+        current.map((message) => {
+          if (message.senderType !== "user") {
+            return message;
+          }
+          if (payload.messageId && message.id !== payload.messageId) {
+            return message;
+          }
+          return { ...message, readAt: payload.readAt };
+        }),
+      );
+    });
+
     const offConversationUpdated = onConversationUpdated((payload) => {
       if (payload.id !== conversationId) {
         return;
@@ -282,6 +301,7 @@ export function useConversationThread(conversationId: string) {
       offMessage();
       offTypingStart();
       offTypingStop();
+      offMessageRead();
       offConversationUpdated();
       offError();
     };

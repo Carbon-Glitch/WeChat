@@ -145,6 +145,13 @@
 
 **后台**：AdminConversationReview
 
+## 数据库扩展（2026-04-27）
+
+- TypeORM 迁移系统已启用：`api/src/data-source.ts` 提供 CLI DataSource；`synchronize` 在开发环境自动同步，生产环境关闭；迁移文件存放于 `api/src/migrations/`
+- `PersonalityProfile` 表现已扩展字段：`expressionPersonality`（朋友圈风格、聊天习惯、脆弱触发器）、`growthArc`（关系阶段、目标、挣扎）、`socialLedger`（未解决线索、印象、秘密）、`dailyState`（每日心情、能量、日程、睡眠质量）
+- 核心内容表已添加 `deletedAt` 软删除列：`messages`、`conversations`、`feed_posts`、`feed_comments`、`moment_posts`、`moment_comments`、`moment_likes`、`group_messages`
+- `MessageEntity` ↔ `ConversationEntity` 已添加 `@ManyToOne` / `@OneToMany` 关系装饰器
+
 ## 单用户世界约束（2026-04-08）
 
 - `1 个服务端实例 = 1 个真实用户的世界`
@@ -191,6 +198,9 @@
 - `Conversation` 表现已扩展背景字段：`chatBackgroundMode`、`chatBackgroundPayload`，用于承载会话专属聊天背景配置
 - `Message` 表现已扩展附件字段：`attachmentKind`、`attachmentPayload`，用于承载 `sticker` 表情包消息元数据
 - `Message` / `GroupMessage` 的 `contact_card` 附件现已支持 `recommendationMetadata`，用于承载“我自己”主动跟进推荐链路的推荐原因、来源线程与关系状态
+- `Message` 表现已扩展字段：`deletedAt`，用于软删除支持
+- `Conversation` 表现已扩展字段：`deletedAt`，用于软删除支持
+- `GroupMessage` 表现已扩展字段：`deletedAt`，用于软删除支持
 - `Group` 表现已扩展字段：`announcement`、`isMuted`、`mutedAt`、`isPinned`、`pinnedAt`、`savedToContacts`、`savedToContactsAt`、`showMemberNicknames`、`notifyOnAtMe`、`notifyOnAtAll`、`notifyOnAnnouncement`、`lastClearedAt`、`lastReadAt`、`isHidden`、`hiddenAt`、`lastActivityAt`
 - `Group` 表现已扩展背景字段：`chatBackgroundMode`、`chatBackgroundPayload`，用于承载群聊专属聊天背景配置
 - `GroupMessage` 表现已扩展附件字段：`attachmentKind`、`attachmentPayload`，用于承载聊天附件消息元数据
@@ -201,6 +211,7 @@
 - `Character` 表现已扩展字段：`onlineMode`、`activityMode`，用于区分在线状态 / 当前活动由调度器自动驱动还是后台人工锁定
 - `Character` 表现已扩展字段：`sourceType`、`sourceKey`、`deletionPolicy`，用于区分默认保底角色 / 名人预设角色 / 后台手工角色，以及是否允许后台删除
 - `Character` 表现已扩展字段：`modelRoutingMode`、`inferenceProviderAccountId`、`inferenceModelId`、`allowOwnerKeyOverride`、`modelRoutingNotes`，用于承载角色级模型路由、Provider 账户绑定与世界主人 Key 覆盖策略
+- `Character` 的 `profile`（`PersonalityProfile`）表现已扩展字段：`expressionPersonality`（朋友圈风格、聊天习惯、脆弱触发器）、`growthArc`（关系阶段、目标、挣扎）、`socialLedger`（未解决线索、印象、秘密）、`dailyState`（每日心情、能量、日程、睡眠质量）
 - 会话管理路由：
   - `GET /api/conversations/:id/messages`，现已支持 `limit` 与 `aroundMessageId / before / after`
   - `GET /api/conversations/:id/message-search`

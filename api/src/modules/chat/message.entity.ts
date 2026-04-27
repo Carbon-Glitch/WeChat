@@ -1,4 +1,5 @@
-import { Entity, PrimaryColumn, Column, CreateDateColumn, Index } from 'typeorm';
+import { Entity, PrimaryColumn, Column, CreateDateColumn, DeleteDateColumn, Index, ManyToOne, JoinColumn } from 'typeorm';
+import { ConversationEntity } from './conversation.entity';
 
 @Entity('messages')
 @Index(['conversationId'])
@@ -31,6 +32,13 @@ export class MessageEntity {
   @Column('text', { nullable: true })
   attachmentPayload?: string | null;
 
+  @ManyToOne(() => ConversationEntity, (conv) => conv.messages, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'conversationId' })
+  conversation: ConversationEntity;
+
   @CreateDateColumn()
   createdAt: Date;
+
+  @DeleteDateColumn()
+  deletedAt: Date | null;
 }

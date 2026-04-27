@@ -12,6 +12,7 @@ export type ChatLocalMessageStatus = "sending" | "failed";
 
 type ChatLocalMessageState = {
   localStatus?: ChatLocalMessageStatus;
+  readAt?: string;
 };
 
 type ThreadMessageLike = {

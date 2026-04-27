@@ -1,4 +1,4 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, DeleteDateColumn, Index } from 'typeorm';
 
 @Entity('moment_posts')
 @Index(['authorId'])
@@ -44,4 +44,7 @@ export class MomentPostEntity {
 
   @CreateDateColumn()
   postedAt: Date;
+
+  @DeleteDateColumn()
+  deletedAt: Date | null;
 }

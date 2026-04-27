@@ -18,6 +18,7 @@ export const CHAT_EVENTS = {
   typingStart: "typing_start",
   typingStop: "typing_stop",
   conversationUpdated: "conversation_updated",
+  messageRead: "message_read",
   error: "error",
 } as const;
 
@@ -101,6 +102,13 @@ export interface ConversationUpdatedPayload {
   type: "direct" | "group";
   title: string;
   participants: string[];
+}
+
+export interface MessageReadPayload {
+  conversationId: string;
+  characterId: string;
+  messageId?: string;
+  readAt: string;
 }
 
 export interface ChatErrorPayload {
