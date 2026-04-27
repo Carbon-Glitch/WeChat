@@ -423,9 +423,12 @@ export function buildDefaultPersonalityExtensions(input?: {
         visibilityDefault: 'all',
       },
       chatHabits: {
-        retractProbability: 0.05,
-        typingThenCancelProbability: 0.1,
-        burstSendProbability: 0.05,
+        retractProbability:
+          stage === 'intimate' ? 0.18 : stage === 'close' ? 0.14 : 0.1,
+        typingThenCancelProbability:
+          stage === 'intimate' ? 0.28 : stage === 'close' ? 0.22 : 0.16,
+        burstSendProbability:
+          stage === 'intimate' ? 0.42 : stage === 'close' ? 0.32 : 0.2,
         editWithinSeconds: 0,
       },
       vulnerabilityTriggers: [],

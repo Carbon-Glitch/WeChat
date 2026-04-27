@@ -177,6 +177,65 @@ describe('chat orchestration helpers', () => {
     expect(plan.ambientImage?.probability).toBeGreaterThan(0.45);
   });
 
+  it('upgrades conservative NORMAL replies into bursty social delivery when cues demand it', () => {
+    const plan = planChatReplyDelivery({
+      context: {
+        behavior: 'NORMAL',
+        replyText: '刚想到一个事，等下我跟你说，真的有点想立刻发给你。',
+        deliveryCue: {
+          socialIntent: 'share',
+          affectTone: 'playful',
+          visualShareIntent: 0.88,
+        },
+        dailyState: {
+          dailyMood: '兴奋',
+          dailyEnergy: 0.82,
+          dailyAgenda: [],
+          sleepQuality: 0.8,
+          updatedAt: '2026-04-27T14:00:00.000Z',
+        },
+      },
+      traits: {
+        chatHabits: {
+          burstSendProbability: 0.3,
+        },
+      },
+      rng: createSequenceRng([0.2, 0.2]),
+    });
+
+    expect(plan.behavior).toBe('BURST');
+    expect(plan.followUpDelayMs).toBeGreaterThan(0);
+  });
+
+  it('can downgrade a short busy NORMAL reply into ignore', () => {
+    const plan = planChatReplyDelivery({
+      context: {
+        behavior: 'NORMAL',
+        replyText: '晚点说',
+        currentActivity: 'working',
+        deliveryCue: {
+          socialIntent: 'stall',
+          affectTone: 'busy',
+          visualShareIntent: 0.05,
+        },
+        stateVector: {
+          M_Dopamine: 0.22,
+          M_Cortisol: 0.52,
+          M_Oxytocin: 0.2,
+          M_Serotonin: 0.45,
+          M_Trust: 0.42,
+          M_Value: 0,
+          M_Availability: 0.24,
+          M_FearOfLoss: 0.2,
+        },
+      },
+      rng: createSequenceRng([0.4]),
+    });
+
+    expect(plan.behavior).toBe('IGNORE');
+    expect(plan.typing.enabled).toBe(false);
+  });
+
   it('vulnerable delivery shows hesitation before sending with fake timers', async () => {
     jest.useFakeTimers();
     const events: string[] = [];

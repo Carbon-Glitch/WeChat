@@ -1097,11 +1097,16 @@ export class ChatService {
       context: orchestrationContext,
       traits: orchestrationTraits,
     });
+    const effectiveAssistantReplyText =
+      replyDeliveryPlan.behavior === 'IGNORE'
+        ? ''
+        : normalizedAssistantReplyText;
+    orchestrationContext.replyText = effectiveAssistantReplyText;
     const supplementalSticker = await this.resolveReplyStickerAttachment({
       plan: replyDeliveryPlan,
       behavior: replyDeliveryPlan.behavior,
       currentActivity: chatContext.currentActivity,
-      replyText: normalizedAssistantReplyText,
+      replyText: effectiveAssistantReplyText,
     });
     const ambientImagePrompt = await this.resolveAmbientImagePrompt({
       conversationId: convId,
@@ -1111,7 +1116,7 @@ export class ChatService {
       traits: orchestrationTraits,
     });
     if (
-      normalizedAssistantReplyText &&
+      effectiveAssistantReplyText &&
       isSelfConversation &&
       charEntity &&
       !selfAgentResult.handled &&
@@ -1124,17 +1129,17 @@ export class ChatService {
         character: charEntity,
         sourceMessageId: userMsgEntity.id,
         userMessage: resolvedInput.promptText,
-        assistantReplyText: normalizedAssistantReplyText,
+        assistantReplyText: effectiveAssistantReplyText,
         workspaceSectionCount: selfAgentWorkspaceSections.length,
       });
     }
 
-    if (normalizedAssistantReplyText) {
+    if (effectiveAssistantReplyText) {
       const assistantReply = await this.createAssistantReplyMessages({
         conversationId: convId,
         characterId: charId,
         characterName: profile.name,
-        text: normalizedAssistantReplyText,
+        text: effectiveAssistantReplyText,
         behavior: replyDeliveryPlan.behavior,
         modalities: replyModalities,
         supplementalSticker,
@@ -1151,14 +1156,12 @@ export class ChatService {
         );
       }
       if (
-        this.shouldIncludeAssistantMessageInHistory(
-          normalizedAssistantReplyText,
-        )
+        this.shouldIncludeAssistantMessageInHistory(effectiveAssistantReplyText)
       ) {
         history.push({
           role: 'assistant',
-          content: normalizedAssistantReplyText,
-          parts: this.buildTextAiParts(normalizedAssistantReplyText),
+          content: effectiveAssistantReplyText,
+          parts: this.buildTextAiParts(effectiveAssistantReplyText),
           characterId: charId,
         });
       }
@@ -1230,7 +1233,7 @@ export class ChatService {
         };
       }
     }
-    if (!normalizedAssistantReplyText) {
+    if (!effectiveAssistantReplyText) {
       this.conversationHistory.set(convId, history);
     }
 

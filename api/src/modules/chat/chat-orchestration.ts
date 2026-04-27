@@ -164,11 +164,28 @@ export function planChatReplyDelivery(input: {
   const rng = input.rng ?? Math.random;
   const context = input.context;
   const traits = input.traits ?? undefined;
-  const behavior = context.behavior ?? 'NORMAL';
+  const requestedBehavior = context.behavior ?? 'NORMAL';
   const replyText = context.replyText.trim();
   const state = normalizeNpcStateVector(context.stateVector);
   const energy = clamp(context.dailyState?.dailyEnergy ?? 0.58, 0, 1);
   const sleepQuality = clamp(context.dailyState?.sleepQuality ?? 0.62, 0, 1);
+  const semanticSignal = deriveSemanticSignal({
+    behavior: requestedBehavior,
+    currentActivity: context.currentActivity,
+    deliveryCue: context.deliveryCue,
+    energy,
+    state,
+    stateDelta: context.stateDelta,
+  });
+  const behavior = resolveEffectiveBehavior({
+    requestedBehavior,
+    replyText,
+    currentActivity: context.currentActivity,
+    energy,
+    state,
+    chatHabits: traits?.chatHabits,
+    semanticSignal,
+  });
   const typing = resolveTypingConfig({
     behavior,
     currentActivity: context.currentActivity,
@@ -177,14 +194,6 @@ export function planChatReplyDelivery(input: {
     responseLength: traits?.responseLength ?? 'medium',
     chatHabits: traits?.chatHabits,
     rng,
-  });
-  const semanticSignal = deriveSemanticSignal({
-    behavior,
-    currentActivity: context.currentActivity,
-    deliveryCue: context.deliveryCue,
-    energy,
-    state,
-    stateDelta: context.stateDelta,
   });
   const mood = deriveDominantMood({
     behavior,
@@ -295,6 +304,71 @@ export function planChatReplyDelivery(input: {
   }
 
   return plan;
+}
+
+function resolveEffectiveBehavior(input: {
+  requestedBehavior: ChatBehaviorMode;
+  replyText: string;
+  currentActivity?: string | null;
+  energy: number;
+  state: NpcStateVector;
+  chatHabits?: Partial<ChatHabits>;
+  semanticSignal: ReturnType<typeof deriveSemanticSignal>;
+}): ChatBehaviorMode {
+  if (input.requestedBehavior !== 'NORMAL') {
+    return input.requestedBehavior;
+  }
+
+  const retractProbability = input.chatHabits?.retractProbability ?? 0;
+  const burstProbability = input.chatHabits?.burstSendProbability ?? 0;
+  const typingCancelProbability =
+    input.chatHabits?.typingThenCancelProbability ?? 0;
+  const shortPing = [...input.replyText].length <= 18;
+  const busyActivity =
+    input.currentActivity === 'working' ||
+    input.currentActivity === 'commuting';
+
+  if (
+    input.semanticSignal.tone === 'stall' &&
+    busyActivity &&
+    shortPing &&
+    input.state.M_Availability < 0.38
+  ) {
+    return 'IGNORE';
+  }
+
+  if (
+    input.semanticSignal.tone === 'withdraw' &&
+    (retractProbability >= 0.14 || input.state.M_Cortisol > 0.62)
+  ) {
+    return retractProbability >= 0.2 ? 'RETRACT' : 'COLD';
+  }
+
+  if (
+    input.semanticSignal.tone === 'comfort' &&
+    (typingCancelProbability >= 0.16 ||
+      (input.state.M_Oxytocin > 0.7 && input.energy < 0.7))
+  ) {
+    return 'VULNERABLE';
+  }
+
+  if (
+    input.semanticSignal.tone === 'share' &&
+    [...input.replyText].length >= 12 &&
+    (burstProbability >= 0.16 || input.semanticSignal.shareDrive > 0.58)
+  ) {
+    return 'BURST';
+  }
+
+  if (
+    input.semanticSignal.tone === 'stall' ||
+    busyActivity ||
+    input.state.M_Availability < 0.3
+  ) {
+    return 'COLD';
+  }
+
+  return input.requestedBehavior;
 }
 
 export function computeTypingDuration(
