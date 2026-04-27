@@ -4,6 +4,9 @@ import type {
   NpcStateVector,
   PersonalityProfile,
   SceneKey,
+  StructuredAffectTone,
+  StructuredDeliveryCue,
+  StructuredSocialIntent,
 } from '../ai/ai.types';
 import { normalizeNpcStateVector } from '../ai/npc-state-vector';
 import type { Message, StickerAttachment } from './chat.types';
@@ -35,13 +38,7 @@ export type ChatMoodTag =
   | 'annoyed'
   | 'busy';
 
-type SemanticTone =
-  | 'engage'
-  | 'share'
-  | 'comfort'
-  | 'stall'
-  | 'withdraw'
-  | 'vent';
+type SemanticTone = StructuredSocialIntent;
 
 export type ChatOrchestrationContext = {
   behavior?: ChatBehaviorMode;
@@ -52,6 +49,7 @@ export type ChatOrchestrationContext = {
   currentActivity?: string | null;
   replyText: string;
   hasExplicitRichReply?: boolean;
+  deliveryCue?: StructuredDeliveryCue;
   now?: Date;
 };
 
@@ -180,10 +178,19 @@ export function planChatReplyDelivery(input: {
     chatHabits: traits?.chatHabits,
     rng,
   });
+  const semanticSignal = deriveSemanticSignal({
+    behavior,
+    currentActivity: context.currentActivity,
+    deliveryCue: context.deliveryCue,
+    energy,
+    state,
+    stateDelta: context.stateDelta,
+  });
   const mood = deriveDominantMood({
     behavior,
     replyText,
     currentActivity: context.currentActivity,
+    deliveryCue: context.deliveryCue,
     state,
     stateDelta: context.stateDelta,
   });
@@ -256,6 +263,7 @@ export function planChatReplyDelivery(input: {
       replyText,
       state,
       energy,
+      shareDrive: semanticSignal.shareDrive,
       sceneAffinity: ambientSceneAffinity,
     });
     if (ambientImageProbability > 0) {
@@ -414,6 +422,7 @@ export function buildAmbientImagePrompt(input: {
   const semanticSignal = deriveSemanticSignal({
     behavior: input.plan.behavior,
     currentActivity: input.context.currentActivity,
+    deliveryCue: input.context.deliveryCue,
     energy: clamp(input.context.dailyState?.dailyEnergy ?? 0.58, 0, 1),
     state,
     stateDelta: input.context.stateDelta,
@@ -596,6 +605,7 @@ function deriveDominantMood(input: {
   behavior: ChatBehaviorMode;
   replyText: string;
   currentActivity?: string | null;
+  deliveryCue?: StructuredDeliveryCue;
   state: NpcStateVector;
   stateDelta?: NpcStateDelta;
 }): ChatMoodTag {
@@ -613,6 +623,7 @@ function deriveDominantMood(input: {
   const semanticSignal = deriveSemanticSignal({
     behavior: input.behavior,
     currentActivity: input.currentActivity,
+    deliveryCue: input.deliveryCue,
     energy: clamp(
       0.45 * input.state.M_Serotonin +
         0.35 * input.state.M_Availability +
@@ -623,6 +634,10 @@ function deriveDominantMood(input: {
     state: input.state,
     stateDelta: input.stateDelta,
   });
+
+  if (semanticSignal.affectTone) {
+    return mapAffectToneToMood(semanticSignal.affectTone);
+  }
 
   switch (semanticSignal.tone) {
     case 'stall':
@@ -680,6 +695,7 @@ function resolveAmbientImageProbability(input: {
   replyText: string;
   state: NpcStateVector;
   energy: number;
+  shareDrive: number;
   sceneAffinity: number;
 }) {
   if (
@@ -696,16 +712,10 @@ function resolveAmbientImageProbability(input: {
     return 0;
   }
 
-  const sharingDrive = clamp(
-    input.state.M_Dopamine * 0.45 +
-      input.state.M_Trust * 0.35 +
-      input.state.M_Oxytocin * 0.2 -
-      input.state.M_Cortisol * 0.35,
-    0,
-    1,
-  );
   let probability =
-    sharingDrive * 0.6 + clamp(input.energy, 0, 1) * 0.2 + input.sceneAffinity;
+    input.shareDrive * 0.6 +
+    clamp(input.energy, 0, 1) * 0.2 +
+    input.sceneAffinity;
 
   if (input.behavior === 'VULNERABLE') probability += 0.08;
   if (input.behavior === 'BURST') probability += 0.05;
@@ -891,6 +901,7 @@ function buildStickerKeywords(
 function deriveSemanticSignal(input: {
   behavior: ChatBehaviorMode;
   currentActivity?: string | null;
+  deliveryCue?: StructuredDeliveryCue;
   energy: number;
   state: NpcStateVector;
   stateDelta?: NpcStateDelta;
@@ -904,9 +915,10 @@ function deriveSemanticSignal(input: {
     1,
   );
   const shareDrive = clamp(
-    input.state.M_Dopamine * 0.45 +
-      input.state.M_Trust * 0.35 +
-      input.state.M_Oxytocin * 0.2,
+    (input.deliveryCue?.visualShareIntent ?? 0) * 0.75 +
+      input.state.M_Dopamine * 0.12 +
+      input.state.M_Trust * 0.08 +
+      input.state.M_Oxytocin * 0.05,
     0,
     1,
   );
@@ -930,7 +942,9 @@ function deriveSemanticSignal(input: {
   );
 
   let tone: SemanticTone;
-  if (
+  if (input.deliveryCue?.socialIntent) {
+    tone = input.deliveryCue.socialIntent;
+  } else if (
     input.currentActivity === 'working' ||
     input.currentActivity === 'commuting' ||
     reserve > 0.62
@@ -959,11 +973,38 @@ function deriveSemanticSignal(input: {
 
   return {
     tone,
+    affectTone: input.deliveryCue?.affectTone,
     warmth,
     shareDrive,
     volatility,
     reserve,
   };
+}
+
+function mapAffectToneToMood(affectTone: StructuredAffectTone): ChatMoodTag {
+  switch (affectTone) {
+    case 'playful':
+      return 'playful';
+    case 'warm':
+      return 'warm';
+    case 'comfort':
+      return 'comfort';
+    case 'tired':
+      return 'tired';
+    case 'awkward':
+      return 'awkward';
+    case 'anxious':
+      return 'anxious';
+    case 'grateful':
+      return 'grateful';
+    case 'annoyed':
+      return 'annoyed';
+    case 'busy':
+      return 'busy';
+    case 'happy':
+    default:
+      return 'happy';
+  }
 }
 
 function randomInt(min: number, max: number, rng: RandomSource) {

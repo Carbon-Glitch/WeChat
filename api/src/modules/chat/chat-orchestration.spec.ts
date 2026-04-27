@@ -138,6 +138,45 @@ describe('chat orchestration helpers', () => {
     ).toBe('sticker');
   });
 
+  it('prefers explicit delivery cues over only state-derived semantics', () => {
+    const plan = planChatReplyDelivery({
+      context: {
+        behavior: 'NORMAL',
+        replyText: '行，那我顺手给你发一个。',
+        currentActivity: 'relaxing',
+        deliveryCue: {
+          socialIntent: 'share',
+          affectTone: 'playful',
+          visualShareIntent: 0.92,
+        },
+        dailyState: {
+          dailyMood: '一般',
+          dailyEnergy: 0.5,
+          dailyAgenda: [],
+          sleepQuality: 0.6,
+          updatedAt: '2026-04-27T14:00:00.000Z',
+        },
+        stateVector: {
+          M_Dopamine: 0.28,
+          M_Cortisol: 0.15,
+          M_Oxytocin: 0.22,
+          M_Serotonin: 0.55,
+          M_Trust: 0.58,
+          M_Value: 0,
+          M_Availability: 0.52,
+          M_FearOfLoss: 0.2,
+        },
+      },
+      traits: {
+        emojiUsage: 'occasional',
+      },
+      rng: createSequenceRng([0.2, 0.2]),
+    });
+
+    expect(plan.sticker?.moodMatch).toBe('playful');
+    expect(plan.ambientImage?.probability).toBeGreaterThan(0.45);
+  });
+
   it('vulnerable delivery shows hesitation before sending with fake timers', async () => {
     jest.useFakeTimers();
     const events: string[] = [];

@@ -4,7 +4,10 @@ import type {
   NpcStateDelta,
   NpcStateVector,
   PersonalityProfile,
+  StructuredAffectTone,
+  StructuredDeliveryCue,
   StructuredReplyPlan,
+  StructuredSocialIntent,
 } from './ai.types';
 
 const STATE_VECTOR_KEYS = [
@@ -57,6 +60,55 @@ const boundedDelta = z
   .max(0.3)
   .describe('单轮状态增量，范围 -0.3 到 0.3。没有变化时填 0。');
 
+const DELIVERY_CUE_DEFAULTS: StructuredDeliveryCue = {
+  socialIntent: 'engage',
+  affectTone: 'happy',
+  visualShareIntent: 0.2,
+};
+
+const STRUCTURED_SOCIAL_INTENTS = [
+  'engage',
+  'share',
+  'comfort',
+  'stall',
+  'withdraw',
+  'vent',
+] as const satisfies readonly StructuredSocialIntent[];
+
+const STRUCTURED_AFFECT_TONES = [
+  'happy',
+  'playful',
+  'warm',
+  'comfort',
+  'tired',
+  'awkward',
+  'anxious',
+  'grateful',
+  'annoyed',
+  'busy',
+] as const satisfies readonly StructuredAffectTone[];
+
+const StructuredDeliveryCueSchema = z
+  .object({
+    socialIntent: z
+      .enum(STRUCTURED_SOCIAL_INTENTS)
+      .default(DELIVERY_CUE_DEFAULTS.socialIntent)
+      .describe(
+        '这轮更像在正常接话、主动分享、安抚靠近、拖延回复、撤退回避还是情绪宣泄。',
+      ),
+    affectTone: z
+      .enum(STRUCTURED_AFFECT_TONES)
+      .default(DELIVERY_CUE_DEFAULTS.affectTone)
+      .describe('这轮最贴近的外显情绪色彩。'),
+    visualShareIntent: z
+      .number()
+      .min(0)
+      .max(1)
+      .default(DELIVERY_CUE_DEFAULTS.visualShareIntent)
+      .describe('这轮顺手发图或发表情的冲动强度，0 到 1。'),
+  })
+  .default(DELIVERY_CUE_DEFAULTS);
+
 export const StructuredReplyPlanSchema = z.object({
   behavior: z
     .enum(['NORMAL', 'COLD', 'BURST', 'VULNERABLE', 'IGNORE', 'RETRACT'])
@@ -82,6 +134,9 @@ export const StructuredReplyPlanSchema = z.object({
     .max(120)
     .optional()
     .describe('一句话说明状态变化原因，不要暴露给用户。'),
+  deliveryCue: StructuredDeliveryCueSchema.describe(
+    '面向执行层的轻量语义信号，用来决定节奏、表情和顺手分享感。',
+  ),
 });
 
 function clamp(value: number, min: number, max: number) {
@@ -96,6 +151,33 @@ function readFiniteNumber(value: unknown) {
 
 function roundState(value: number) {
   return Math.round(value * 1000) / 1000;
+}
+
+function sanitizeStructuredDeliveryCue(
+  value?: Partial<StructuredDeliveryCue> | null,
+): StructuredDeliveryCue {
+  const socialIntent = STRUCTURED_SOCIAL_INTENTS.includes(
+    value?.socialIntent ?? DELIVERY_CUE_DEFAULTS.socialIntent,
+  )
+    ? (value?.socialIntent ?? DELIVERY_CUE_DEFAULTS.socialIntent)
+    : DELIVERY_CUE_DEFAULTS.socialIntent;
+  const affectTone = STRUCTURED_AFFECT_TONES.includes(
+    value?.affectTone ?? DELIVERY_CUE_DEFAULTS.affectTone,
+  )
+    ? (value?.affectTone ?? DELIVERY_CUE_DEFAULTS.affectTone)
+    : DELIVERY_CUE_DEFAULTS.affectTone;
+  return {
+    socialIntent,
+    affectTone,
+    visualShareIntent: clamp(
+      roundState(
+        readFiniteNumber(value?.visualShareIntent) ??
+          DELIVERY_CUE_DEFAULTS.visualShareIntent,
+      ),
+      0,
+      1,
+    ),
+  };
 }
 
 export function normalizeNpcStateVector(
@@ -174,6 +256,7 @@ export function normalizeStructuredReplyPlan(
     messages,
     stateDelta: sanitizeNpcStateDelta(value.stateDelta),
     stateRationale: value.stateRationale?.trim() || undefined,
+    deliveryCue: sanitizeStructuredDeliveryCue(value.deliveryCue),
   };
 }
 
@@ -236,7 +319,9 @@ export function buildNpcStatePromptSection(profile: PersonalityProfile) {
   // Growth arc (narrative layer over state vector)
   const arc = profile.growthArc;
   if (arc) {
-    parts.push(`- 成长阶段：${arc.currentStage}（进度 ${Math.round(arc.stageProgress * 100)}%）`);
+    parts.push(
+      `- 成长阶段：${arc.currentStage}（进度 ${Math.round(arc.stageProgress * 100)}%）`,
+    );
     if (arc.currentGoals?.length) {
       parts.push(`- 当前目标：${arc.currentGoals.join('；')}`);
     }
@@ -248,7 +333,9 @@ export function buildNpcStatePromptSection(profile: PersonalityProfile) {
   // Daily state (ephemeral mood/energy)
   const ds = profile.dailyState;
   if (ds) {
-    parts.push(`- 今日状态：${ds.dailyMood}（能量 ${Math.round(ds.dailyEnergy * 100)}%，睡眠 ${Math.round(ds.sleepQuality * 100)}%）`);
+    parts.push(
+      `- 今日状态：${ds.dailyMood}（能量 ${Math.round(ds.dailyEnergy * 100)}%，睡眠 ${Math.round(ds.sleepQuality * 100)}%）`,
+    );
     if (ds.dailyAgenda?.length) {
       parts.push(`- 今日日程：${ds.dailyAgenda.join('、')}`);
     }
@@ -260,9 +347,16 @@ export function buildNpcStatePromptSection(profile: PersonalityProfile) {
     const habits = ep.chatHabits;
     if (habits) {
       const habitDescs: string[] = [];
-      if (habits.retractProbability > 0.1) habitDescs.push(`撤回概率 ${Math.round(habits.retractProbability * 100)}%`);
-      if (habits.burstSendProbability > 0.1) habitDescs.push(`连发概率 ${Math.round(habits.burstSendProbability * 100)}%`);
-      if (habits.editWithinSeconds > 0) habitDescs.push(`常在 ${habits.editWithinSeconds} 秒内修改`);
+      if (habits.retractProbability > 0.1)
+        habitDescs.push(
+          `撤回概率 ${Math.round(habits.retractProbability * 100)}%`,
+        );
+      if (habits.burstSendProbability > 0.1)
+        habitDescs.push(
+          `连发概率 ${Math.round(habits.burstSendProbability * 100)}%`,
+        );
+      if (habits.editWithinSeconds > 0)
+        habitDescs.push(`常在 ${habits.editWithinSeconds} 秒内修改`);
       if (habitDescs.length) {
         parts.push(`- 聊天习惯：${habitDescs.join('，')}`);
       }

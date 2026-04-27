@@ -1376,7 +1376,7 @@ export class AiOrchestratorService {
             messages: [
               {
                 role: 'system',
-                content: `${systemPrompt}\n\n<structured_reply_contract>\n你必须返回符合 schema 的结构化结果：behavior、messages、stateDelta、stateRationale。\n- messages 是真正发给用户的聊天内容，不要写解释、JSON、标题或旁白。\n- 如果 behavior=IGNORE，messages 必须为空；否则至少 1 条。\n- BURST 才拆成 2-4 条，普通回复不要硬拆。\n- stateDelta 是内部状态变化，通常只有 2-3 项非 0。\n</structured_reply_contract>`,
+                content: `${systemPrompt}\n\n<structured_reply_contract>\n你必须返回符合 schema 的结构化结果：behavior、messages、stateDelta、stateRationale、deliveryCue。\n- messages 是真正发给用户的聊天内容，不要写解释、JSON、标题或旁白。\n- 如果 behavior=IGNORE，messages 必须为空；否则至少 1 条。\n- BURST 才拆成 2-4 条，普通回复不要硬拆。\n- stateDelta 是内部状态变化，通常只有 2-3 项非 0。\n- deliveryCue.socialIntent 只表达这一轮是在接话、分享、安抚、拖延、撤退还是宣泄。\n- deliveryCue.affectTone 用最贴近的情绪色彩；deliveryCue.visualShareIntent 表示顺手发表情/发图冲动，范围 0 到 1。\n</structured_reply_contract>`,
               },
               ...historyMessages,
               currentMessage,

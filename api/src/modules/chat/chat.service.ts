@@ -1073,6 +1073,7 @@ export class ChatService {
       behavior: aiReplyResult?.structuredPlan?.behavior,
       stateVector: charEntity?.profile?.stateVector ?? profile.stateVector,
       stateDelta: aiReplyResult?.structuredPlan?.stateDelta,
+      deliveryCue: aiReplyResult?.structuredPlan?.deliveryCue,
       dailyState: charEntity?.profile?.dailyState ?? profile.dailyState,
       scene: 'chat',
       currentActivity: chatContext.currentActivity,

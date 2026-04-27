@@ -60,6 +60,11 @@ describe('npc state vector helpers', () => {
       behavior: 'IGNORE',
       messages: ['不该发出'],
       stateDelta: { M_Cortisol: 0.2 },
+      deliveryCue: {
+        socialIntent: 'stall',
+        affectTone: 'busy',
+        visualShareIntent: 0.1,
+      },
     });
     expect(ignored.messages).toEqual([]);
     expect(structuredPlanToReplyText(ignored)).toBe('');
@@ -68,10 +73,16 @@ describe('npc state vector helpers', () => {
       behavior: 'BURST',
       messages: ['第一句', '第二句', '第三句'],
       stateDelta: {},
+      deliveryCue: {
+        socialIntent: 'share',
+        affectTone: 'playful',
+        visualShareIntent: 0.8,
+      },
     });
     expect(structuredPlanToReplyText(burst)).toBe(
       '第一句||SPLIT||第二句||SPLIT||第三句',
     );
+    expect(burst.deliveryCue.socialIntent).toBe('share');
   });
 
   it('renders state into the chat prompt', () => {

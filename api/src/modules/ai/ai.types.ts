@@ -145,11 +145,38 @@ export type ChatBehaviorMode =
   | 'IGNORE'
   | 'RETRACT';
 
+export type StructuredSocialIntent =
+  | 'engage'
+  | 'share'
+  | 'comfort'
+  | 'stall'
+  | 'withdraw'
+  | 'vent';
+
+export type StructuredAffectTone =
+  | 'happy'
+  | 'playful'
+  | 'warm'
+  | 'comfort'
+  | 'tired'
+  | 'awkward'
+  | 'anxious'
+  | 'grateful'
+  | 'annoyed'
+  | 'busy';
+
+export interface StructuredDeliveryCue {
+  socialIntent: StructuredSocialIntent;
+  affectTone: StructuredAffectTone;
+  visualShareIntent: number;
+}
+
 export interface StructuredReplyPlan {
   behavior: ChatBehaviorMode;
   messages: string[];
   stateDelta: NpcStateDelta;
   stateRationale?: string;
+  deliveryCue: StructuredDeliveryCue;
 }
 
 // 角色人格画像结构
