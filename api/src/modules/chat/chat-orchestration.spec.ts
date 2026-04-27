@@ -207,6 +207,40 @@ describe('chat orchestration helpers', () => {
     expect(plan.followUpDelayMs).toBeGreaterThan(0);
   });
 
+  it('does not let stale low chat habits pin the role to single-turn replies', () => {
+    const plan = planChatReplyDelivery({
+      context: {
+        behavior: 'NORMAL',
+        replyText: '刚想起一个好笑的，我分两句跟你说。',
+        deliveryCue: {
+          socialIntent: 'share',
+          affectTone: 'playful',
+          visualShareIntent: 0.8,
+        },
+        stateVector: {
+          M_Dopamine: 0.78,
+          M_Cortisol: 0.18,
+          M_Oxytocin: 0.66,
+          M_Serotonin: 0.58,
+          M_Trust: 0.72,
+          M_Value: 0,
+          M_Availability: 0.63,
+          M_FearOfLoss: 0.22,
+        },
+      },
+      traits: {
+        chatHabits: {
+          burstSendProbability: 0.05,
+          typingThenCancelProbability: 0.1,
+          retractProbability: 0.05,
+        },
+      },
+      rng: createSequenceRng([0.2, 0.2]),
+    });
+
+    expect(plan.behavior).toBe('BURST');
+  });
+
   it('can downgrade a short busy NORMAL reply into ignore', () => {
     const plan = planChatReplyDelivery({
       context: {

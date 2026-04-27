@@ -167,6 +167,7 @@ export function planChatReplyDelivery(input: {
   const requestedBehavior = context.behavior ?? 'NORMAL';
   const replyText = context.replyText.trim();
   const state = normalizeNpcStateVector(context.stateVector);
+  const normalizedChatHabits = normalizeChatHabits(traits?.chatHabits, state);
   const energy = clamp(context.dailyState?.dailyEnergy ?? 0.58, 0, 1);
   const sleepQuality = clamp(context.dailyState?.sleepQuality ?? 0.62, 0, 1);
   const semanticSignal = deriveSemanticSignal({
@@ -183,7 +184,7 @@ export function planChatReplyDelivery(input: {
     currentActivity: context.currentActivity,
     energy,
     state,
-    chatHabits: traits?.chatHabits,
+    chatHabits: normalizedChatHabits,
     semanticSignal,
   });
   const typing = resolveTypingConfig({
@@ -192,7 +193,7 @@ export function planChatReplyDelivery(input: {
     energy,
     sleepQuality,
     responseLength: traits?.responseLength ?? 'medium',
-    chatHabits: traits?.chatHabits,
+    chatHabits: normalizedChatHabits,
     rng,
   });
   const mood = deriveDominantMood({
@@ -214,7 +215,7 @@ export function planChatReplyDelivery(input: {
     behavior,
     replyText,
     typingThenCancelProbability:
-      traits?.chatHabits?.typingThenCancelProbability ?? 0,
+      normalizedChatHabits.typingThenCancelProbability,
     vulnerabilityTriggers: traits?.vulnerabilityTriggers,
   });
   const shouldDecorate =
@@ -256,7 +257,7 @@ export function planChatReplyDelivery(input: {
       emojiUsage: traits?.emojiUsage ?? 'occasional',
       currentActivity: context.currentActivity,
       replyText,
-      chatHabits: traits?.chatHabits,
+      chatHabits: normalizedChatHabits,
       state,
     });
     if (stickerProbability > 0) {
@@ -289,10 +290,7 @@ export function planChatReplyDelivery(input: {
       probability: clamp(
         0.28 +
           Math.max(0, state.M_Cortisol - 0.45) * 0.35 +
-          Math.max(
-            0,
-            (traits?.chatHabits?.typingThenCancelProbability ?? 0) - 0.2,
-          ) *
+          Math.max(0, normalizedChatHabits.typingThenCancelProbability - 0.2) *
             0.4,
         0.18,
         0.62,
@@ -606,6 +604,52 @@ function resolveTypingConfig(input: {
     maxMs,
     stickerMs: input.behavior === 'BURST' ? 180 : 320,
   };
+}
+
+function normalizeChatHabits(
+  chatHabits: Partial<ChatHabits> | undefined,
+  state: NpcStateVector,
+) {
+  const trustBand =
+    state.M_Trust >= 0.8 || state.M_Oxytocin >= 0.72
+      ? 'high'
+      : state.M_Trust >= 0.58 || state.M_Oxytocin >= 0.55
+        ? 'mid'
+        : 'low';
+  const baseline =
+    trustBand === 'high'
+      ? {
+          retractProbability: 0.18,
+          typingThenCancelProbability: 0.28,
+          burstSendProbability: 0.42,
+        }
+      : trustBand === 'mid'
+        ? {
+            retractProbability: 0.14,
+            typingThenCancelProbability: 0.22,
+            burstSendProbability: 0.3,
+          }
+        : {
+            retractProbability: 0.1,
+            typingThenCancelProbability: 0.16,
+            burstSendProbability: 0.18,
+          };
+
+  return {
+    retractProbability: Math.max(
+      chatHabits?.retractProbability ?? 0,
+      baseline.retractProbability,
+    ),
+    typingThenCancelProbability: Math.max(
+      chatHabits?.typingThenCancelProbability ?? 0,
+      baseline.typingThenCancelProbability,
+    ),
+    burstSendProbability: Math.max(
+      chatHabits?.burstSendProbability ?? 0,
+      baseline.burstSendProbability,
+    ),
+    editWithinSeconds: chatHabits?.editWithinSeconds ?? 0,
+  } satisfies ChatHabits;
 }
 
 function resolveReadDelayMs(input: {
