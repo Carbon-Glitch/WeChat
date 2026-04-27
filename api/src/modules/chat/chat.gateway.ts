@@ -12,7 +12,6 @@ import { Server, Socket } from 'socket.io';
 import { ChatService } from './chat.service';
 import { AiProviderAuthError } from '../ai/ai.types';
 import { ReplyLogicRulesService } from '../ai/reply-logic-rules.service';
-import { describeAttachmentForDisplay } from './attachment-semantic-text';
 import type {
   ContactCardAttachment,
   FileAttachment,
@@ -154,11 +153,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       .emit('typing_stop', { conversationId: roomId, characterId, stage });
   }
 
-  emitMessageRead(
-    roomId: string,
-    characterId: string,
-    messageId?: string,
-  ) {
+  emitMessageRead(roomId: string, characterId: string, messageId?: string) {
     if (!this.server) {
       return;
     }
@@ -199,13 +194,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
   ) {
     const { conversationId, characterId } = payload;
-    const replyText =
-      payload.type === 'sticker'
-        ? (payload.text ?? '[表情包]')
-        : 'attachment' in payload
-          ? (payload.text ?? describeAttachmentForDisplay(payload.attachment))
-          : payload.text;
-
     try {
       let convId = conversationId;
       const existing = await this.chatService.getConversation(convId);
@@ -228,12 +216,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
           Math.random() *
             (runtimeRules.sleepDelayMs.max - runtimeRules.sleepDelayMs.min);
         setTimeout(() => {
-          void this.deliverConversationReply(
-            convId,
-            characterId,
-            payload,
-            replyText,
-          );
+          void this.deliverConversationReply(convId, characterId, payload);
         }, delay);
         return { event: 'message_sent', data: { conversationId: convId } };
       }
@@ -249,12 +232,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
           Math.random() *
             (runtimeRules.busyDelayMs.max - runtimeRules.busyDelayMs.min);
         setTimeout(() => {
-          void this.deliverConversationReply(
-            convId,
-            characterId,
-            payload,
-            replyText,
-          );
+          void this.deliverConversationReply(convId, characterId, payload);
         }, delay);
         return { event: 'message_sent', data: { conversationId: convId } };
       }
@@ -265,12 +243,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         Math.random() *
           (runtimeRules.normalDelayMs.max - runtimeRules.normalDelayMs.min);
       setTimeout(() => {
-        void this.deliverConversationReply(
-          convId,
-          characterId,
-          payload,
-          replyText,
-        );
+        void this.deliverConversationReply(convId, characterId, payload);
       }, normalDelay);
       return { event: 'message_sent', data: { conversationId: convId } };
     } catch (err) {
@@ -333,9 +306,15 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     convId: string,
     characterId: string,
     payload: SendMessagePayload,
-    replyText: string,
   ) {
     try {
+      this.emitMessageRead(convId, characterId);
+
+      const readDelay = 400 + Math.random() * 700;
+      await this.sleep(readDelay);
+
+      this.emitTypingStart(convId, characterId, 'reply');
+
       const { messages, scheduledReplyArtifactJobIds } =
         await this.chatService.sendMessageDetailed(convId, payload);
       const characterMessages = messages.filter(
@@ -343,15 +322,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       );
 
       if (characterMessages.length > 0) {
-        // Emit 'read' receipt before typing, simulating the character opening the chat
-        this.emitMessageRead(convId, characterId);
-
-        // Read-and-think delay: simulate opening chat + reading message (600-1500ms)
-        const readDelay = 600 + Math.random() * 900;
-        await this.sleep(readDelay);
-
-        this.emitTypingStart(convId, characterId, 'reply');
-
         // Send character messages one by one with realistic typing intervals
         for (let i = 0; i < characterMessages.length; i++) {
           const msg = characterMessages[i];

@@ -26,6 +26,7 @@ import {
 } from './ai.types';
 import { PromptBuilderService } from './prompt-builder.service';
 import { sanitizeAiText } from './ai-text-sanitizer';
+import { buildDynamicChatContextSection } from './chat-context-signals';
 import { validateGeneratedSceneOutput } from './moment-output-validator';
 import { MomentGenerationContextService } from './moment-generation-context.service';
 import { buildNativeAudioModelCandidates } from './native-audio-routing';
@@ -627,7 +628,7 @@ export class AiOrchestratorService {
   }
 
   private normalizeExtractedDocumentText(text: string, mimeType?: string) {
-    let normalized = text.replace(/\u0000/g, ' ').trim();
+    let normalized = text.replaceAll('\0', ' ').trim();
     if (/html|xml/i.test(mimeType ?? '')) {
       normalized = normalized.replace(/<[^>]+>/g, ' ');
     }
@@ -1519,33 +1520,32 @@ export class AiOrchestratorService {
       (part): part is Extract<AiMessagePart, { type: 'audio' }> =>
         part.type === 'audio',
     );
-    const resolvedParts: Array<NativeAudioInputPart | null> =
-      await Promise.all(
-        audioParts.map(async (part) => {
-          const loadedAsset = part.audioUrl.startsWith('data:')
-            ? this.loadAssetFromDataUrl(part.audioUrl)
-            : await this.loadAssetFromUrl(part.audioUrl, MAX_INLINE_AUDIO_BYTES);
-          if (
-            !loadedAsset?.buffer.length ||
-            loadedAsset.buffer.byteLength > MAX_INLINE_AUDIO_BYTES
-          ) {
-            return null;
-          }
+    const resolvedParts: Array<NativeAudioInputPart | null> = await Promise.all(
+      audioParts.map(async (part) => {
+        const loadedAsset = part.audioUrl.startsWith('data:')
+          ? this.loadAssetFromDataUrl(part.audioUrl)
+          : await this.loadAssetFromUrl(part.audioUrl, MAX_INLINE_AUDIO_BYTES);
+        if (
+          !loadedAsset?.buffer.length ||
+          loadedAsset.buffer.byteLength > MAX_INLINE_AUDIO_BYTES
+        ) {
+          return null;
+        }
 
-          const format = this.inferNativeAudioInputFormat(part, loadedAsset);
-          if (!format) {
-            return null;
-          }
+        const format = this.inferNativeAudioInputFormat(part, loadedAsset);
+        if (!format) {
+          return null;
+        }
 
-          return {
-            type: 'input_audio',
-            input_audio: {
-              data: loadedAsset.buffer.toString('base64'),
-              format,
-            },
-          };
-        }),
-      );
+        return {
+          type: 'input_audio',
+          input_audio: {
+            data: loadedAsset.buffer.toString('base64'),
+            format,
+          },
+        };
+      }),
+    );
 
     return resolvedParts.filter((part): part is NativeAudioInputPart =>
       Boolean(part),
@@ -1566,10 +1566,7 @@ export class AiOrchestratorService {
     const audioParts = allowAudioInput
       ? await this.collectUsableAudioParts(message.parts)
       : [];
-    if (
-      message.role !== 'user' ||
-      (!imageParts.length && !audioParts.length)
-    ) {
+    if (message.role !== 'user' || (!imageParts.length && !audioParts.length)) {
       return {
         role: message.role,
         content: textContent,
@@ -1809,13 +1806,23 @@ export class AiOrchestratorService {
       profile.memory?.forgettingCurve,
     );
     const includedHistory = conversationHistory.slice(-historyWindow);
+    const dynamicChatContextSection = isGroupChat
+      ? ''
+      : buildDynamicChatContextSection({
+          conversationHistory: includedHistory,
+          userMessage,
+          lastChatAt: chatContext?.lastChatAt,
+        });
+    const effectiveSystemPrompt = dynamicChatContextSection
+      ? `${systemPrompt}\n\n${dynamicChatContextSection}`
+      : systemPrompt;
     const requestMessages: Array<{
       role: 'system' | 'user' | 'assistant';
       content: string;
     }> = [
       {
         role: 'system',
-        content: systemPrompt,
+        content: effectiveSystemPrompt,
       },
       ...includedHistory.map((message) => ({
         role:
@@ -1837,7 +1844,7 @@ export class AiOrchestratorService {
 
     return {
       model: provider.model,
-      systemPrompt,
+      systemPrompt: effectiveSystemPrompt,
       worldContextText: worldContextText || undefined,
       historyWindow,
       includedHistory,
@@ -1973,11 +1980,12 @@ export class AiOrchestratorService {
     chatContext?: GenerateReplyOptions['chatContext'],
   ): number {
     const activity = chatContext?.currentActivity;
-    const baseTemperature = activity === 'working' || activity === 'commuting'
-      ? 0.72
-      : activity === 'sleeping'
-        ? 0.92
-        : 0.85;
+    const baseTemperature =
+      activity === 'working' || activity === 'commuting'
+        ? 0.72
+        : activity === 'sleeping'
+          ? 0.92
+          : 0.85;
     // Add small random variation (±0.04) for naturalness
     const variation = (Math.random() - 0.5) * 0.08;
     return Math.min(Math.max(baseTemperature + variation, 0.5), 1.1);
@@ -2007,7 +2015,7 @@ export class AiOrchestratorService {
       return this.buildUnavailableReply(profile);
     }
 
-    const systemPrompt = await this.buildSystemPrompt(
+    const baseSystemPrompt = await this.buildSystemPrompt(
       profile,
       isGroupChat,
       chatContext,
@@ -2028,6 +2036,16 @@ export class AiOrchestratorService {
       content: userMessage,
       parts: userMessageParts,
     };
+    const dynamicChatContextSection = isGroupChat
+      ? ''
+      : buildDynamicChatContextSection({
+          conversationHistory: sanitizedHistory,
+          userMessage,
+          lastChatAt: chatContext?.lastChatAt,
+        });
+    const systemPrompt = dynamicChatContextSection
+      ? `${baseSystemPrompt}\n\n${dynamicChatContextSection}`
+      : baseSystemPrompt;
     const request: PreparedReplyRequest = {
       systemPrompt,
       conversationHistory: sanitizedHistory,
@@ -2657,7 +2675,7 @@ export class AiOrchestratorService {
         reason: string;
         requiredDomains: string[];
       };
-    } catch (error) {
+    } catch {
       return { needsGroupChat: false, reason: '', requiredDomains: [] };
     }
   }
