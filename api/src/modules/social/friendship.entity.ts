@@ -1,6 +1,7 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 'typeorm';
 
 @Entity('friendships')
+@Index(['ownerId', 'characterId'])
 export class FriendshipEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;

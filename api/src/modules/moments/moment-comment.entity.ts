@@ -1,6 +1,7 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 'typeorm';
 
 @Entity('moment_comments')
+@Index(['postId'])
 export class MomentCommentEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;

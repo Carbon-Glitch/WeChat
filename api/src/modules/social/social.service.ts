@@ -45,10 +45,30 @@ export class SocialService {
 
   async getPendingRequests(): Promise<FriendRequestEntity[]> {
     const owner = await this.worldOwnerService.getOwnerOrThrow();
-    return this.friendRequestRepo.find({
+    const requests = await this.friendRequestRepo.find({
       where: { ownerId: owner.id, status: 'pending' },
       order: { createdAt: 'DESC' },
     });
+
+    // Hydrate with latest character info to avoid stale name/avatar
+    const characterIds = requests.map((r) => r.characterId);
+    if (characterIds.length > 0) {
+      const characters = await this.characterRepo.findBy({
+        id: In(characterIds),
+      });
+      const characterMap = new Map(
+        characters.map((c) => [c.id, c]),
+      );
+      for (const request of requests) {
+        const char = characterMap.get(request.characterId);
+        if (char) {
+          request.characterName = char.name;
+          request.characterAvatar = char.avatar ?? '';
+        }
+      }
+    }
+
+    return requests;
   }
 
   async acceptRequest(requestId: string): Promise<FriendshipEntity> {

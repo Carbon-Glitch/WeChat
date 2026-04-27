@@ -1,6 +1,7 @@
-import { Entity, PrimaryColumn, Column, CreateDateColumn, UpdateDateColumn } from 'typeorm';
+import { Entity, PrimaryColumn, Column, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 
 @Entity('conversations')
+@Index(['ownerId', 'lastActivityAt'])
 export class ConversationEntity {
   @PrimaryColumn()
   id: string;

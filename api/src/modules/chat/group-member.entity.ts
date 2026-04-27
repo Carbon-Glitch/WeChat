@@ -1,6 +1,8 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
+import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 'typeorm';
 
 @Entity('group_members')
+@Index(['groupId'])
+@Index(['memberId'])
 export class GroupMemberEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
