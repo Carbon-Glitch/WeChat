@@ -9,6 +9,7 @@ import { DataSource, In, Repository } from 'typeorm';
 import { CharacterEntity } from './character.entity';
 import { PersonalityProfile } from '../ai/ai.types';
 import { applyPersistentNaturalDialogueProfile } from '../ai/prompt-naturalness';
+import { buildDefaultPersonalityExtensions } from '../ai/npc-state-vector';
 import { ConversationEntity } from '../chat/conversation.entity';
 import { MessageEntity } from '../chat/message.entity';
 import { GroupEntity } from '../chat/group.entity';
@@ -221,8 +222,17 @@ export class CharactersService implements OnModuleInit {
         ...preset.character,
         id: preset.id,
         profile: preset.character.profile
-          ? applyPersistentNaturalDialogueProfile(preset.character.profile)
-          : preset.character.profile,
+          ? {
+              ...buildDefaultPersonalityExtensions({
+                name: preset.character.name,
+                intimacyLevel: preset.character.intimacyLevel ?? 0,
+              }),
+              ...applyPersistentNaturalDialogueProfile(preset.character.profile),
+            }
+          : buildDefaultPersonalityExtensions({
+              name: preset.character.name,
+              intimacyLevel: preset.character.intimacyLevel ?? 0,
+            }),
         sourceType: 'preset_catalog',
         sourceKey: preset.presetKey,
         deletionPolicy: 'archive_allowed',
