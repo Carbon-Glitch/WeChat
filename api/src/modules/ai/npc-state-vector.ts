@@ -308,10 +308,7 @@ export function isSilentBehavior(behavior?: ChatBehaviorMode) {
 export function buildDefaultPersonalityExtensions(input?: {
   name?: string;
   intimacyLevel?: number;
-}): Pick<
-  PersonalityProfile,
-  'expressionPersonality' | 'growthArc' | 'socialLedger' | 'dailyState'
-> {
+}): Partial<PersonalityProfile> {
   const intimacy = input?.intimacyLevel ?? 0;
   const stage: NonNullable<PersonalityProfile['growthArc']>['currentStage'] =
     intimacy >= 80

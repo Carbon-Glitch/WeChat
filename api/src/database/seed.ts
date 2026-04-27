@@ -7,12 +7,24 @@ import {
 } from '../modules/characters/character-bios';
 import { buildDefaultCharacters } from '../modules/characters/default-characters';
 import { listBuiltInCharacterPresets } from '../modules/characters/built-in-character-presets';
+import { buildDefaultPersonalityExtensions } from '../modules/ai/npc-state-vector';
 
 const SEED_CHARACTERS = buildDefaultCharacters().map((character) => ({
   ...character,
-  profile: character.profile
-    ? applyPersistentNaturalDialogueProfile(character.profile)
-    : character.profile,
+  profile: (
+    character.profile
+      ? {
+          ...buildDefaultPersonalityExtensions({
+            name: character.name,
+            intimacyLevel: character.intimacyLevel ?? 0,
+          }),
+          ...applyPersistentNaturalDialogueProfile(character.profile),
+        }
+      : buildDefaultPersonalityExtensions({
+          name: character.name,
+          intimacyLevel: character.intimacyLevel ?? 0,
+        })
+  ) as import('../modules/ai/ai.types').PersonalityProfile,
 }));
 
 export async function seedCharacters(dataSource: DataSource): Promise<void> {
@@ -37,9 +49,20 @@ export async function seedCharacters(dataSource: DataSource): Promise<void> {
   let refreshedProfiles = 0;
   let refreshedMetadata = 0;
   for (const preset of presets) {
-    const materializedProfile = preset.character.profile
-      ? applyPersistentNaturalDialogueProfile(preset.character.profile)
-      : preset.character.profile;
+    const materializedProfile: import('../modules/ai/ai.types').PersonalityProfile = (
+      preset.character.profile
+        ? {
+            ...buildDefaultPersonalityExtensions({
+              name: preset.character.name,
+              intimacyLevel: preset.character.intimacyLevel ?? 0,
+            }),
+            ...applyPersistentNaturalDialogueProfile(preset.character.profile),
+          }
+        : buildDefaultPersonalityExtensions({
+            name: preset.character.name,
+            intimacyLevel: preset.character.intimacyLevel ?? 0,
+          })
+    ) as import('../modules/ai/ai.types').PersonalityProfile;
 
     const existing = await repo.findOne({
       where: [
