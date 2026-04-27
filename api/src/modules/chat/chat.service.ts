@@ -15,9 +15,19 @@ import { AiOrchestratorService } from '../ai/ai-orchestrator.service';
 import { AiSpeechAssetsService } from '../ai/ai-speech-assets.service';
 import { ReplyLogicRulesService } from '../ai/reply-logic-rules.service';
 import { sanitizeAiText } from '../ai/ai-text-sanitizer';
-import { AiMessagePart, ChatMessage } from '../ai/ai.types';
+import {
+  AiMessagePart,
+  ChatMessage,
+  GenerateReplyResult,
+} from '../ai/ai.types';
+import {
+  applyNpcStateDelta,
+  buildInitialNpcStateVector,
+  normalizeNpcStateVector,
+} from '../ai/npc-state-vector';
 import { WorldOwnerService } from '../auth/world-owner.service';
 import { REMINDER_CHARACTER_ID } from '../characters/reminder-character';
+import { CharacterEntity } from '../characters/character.entity';
 import { CharactersService } from '../characters/characters.service';
 import { NarrativeService } from '../narrative/narrative.service';
 import { ReminderRuntimeService } from '../reminder-runtime/reminder-runtime.service';
@@ -857,7 +867,9 @@ export class ChatService {
     };
     if (resolvedInput.attachment) {
       userMsgEntity.attachmentKind = resolvedInput.attachment.kind;
-      userMsgEntity.attachmentPayload = JSON.stringify(resolvedInput.attachment);
+      userMsgEntity.attachmentPayload = JSON.stringify(
+        resolvedInput.attachment,
+      );
     }
 
     const userMsg = await this.serializeMessage(userMsgEntity);
@@ -907,9 +919,9 @@ export class ChatService {
     };
     const isSelfConversation = Boolean(
       charEntity &&
-        (charEntity.id === SELF_CHARACTER_ID ||
-          charEntity.relationshipType === 'self' ||
-          charEntity.sourceKey?.trim() === 'self'),
+      (charEntity.id === SELF_CHARACTER_ID ||
+        charEntity.relationshipType === 'self' ||
+        charEntity.sourceKey?.trim() === 'self'),
     );
     const selfAgentResult =
       isSelfConversation && charEntity
@@ -955,47 +967,56 @@ export class ChatService {
       !actionResult.handled &&
       !reminderResult.handled
     ) {
-      selfAgentWorkspaceSections = await this.selfAgent.buildChatPromptSections({
-        character: charEntity,
-      });
+      selfAgentWorkspaceSections = await this.selfAgent.buildChatPromptSections(
+        {
+          character: charEntity,
+        },
+      );
       extraSystemPromptSections.push(...selfAgentWorkspaceSections);
     }
 
-    const assistantReplyText = selfAgentResult.handled
-      ? (selfAgentResult.responseText?.trim() ?? '')
-      : actionResult.handled
-        ? (actionResult.responseText?.trim() ?? '')
-        : reminderResult.handled
-        ? (reminderResult.responseText?.trim() ?? '')
-        : (
-            await this.ai.generateReply({
-              profile,
-              conversationHistory: history,
-              userMessage: resolvedInput.promptText,
-              userMessageParts: resolvedInput.aiParts,
-              chatContext,
-              extraSystemPromptSections,
-              aiKeyOverride,
-              emptyTextFallback: '',
-              usageContext: {
-                surface: 'app',
-                scene: 'chat_reply',
-                scopeType: 'conversation',
-                scopeId: convId,
-                scopeLabel: entity.title,
-                ownerId: owner.id,
-                characterId: charId,
-                characterName: profile.name,
-                conversationId: convId,
-              },
-            })
-          ).text;
-    const normalizedAssistantReplyText = resolveAssistantReplyText({
-      text: assistantReplyText,
-      promptText: resolvedInput.promptText,
-      plan: replyModalities,
-      fallbackText: '收到。',
-    });
+    let aiReplyResult: GenerateReplyResult | undefined;
+    let assistantReplyText: string;
+    if (selfAgentResult.handled) {
+      assistantReplyText = selfAgentResult.responseText?.trim() ?? '';
+    } else if (actionResult.handled) {
+      assistantReplyText = actionResult.responseText?.trim() ?? '';
+    } else if (reminderResult.handled) {
+      assistantReplyText = reminderResult.responseText?.trim() ?? '';
+    } else {
+      aiReplyResult = await this.ai.generateReply({
+        profile,
+        conversationHistory: history,
+        userMessage: resolvedInput.promptText,
+        userMessageParts: resolvedInput.aiParts,
+        chatContext,
+        extraSystemPromptSections,
+        aiKeyOverride,
+        emptyTextFallback: '',
+        usageContext: {
+          surface: 'app',
+          scene: 'chat_reply',
+          scopeType: 'conversation',
+          scopeId: convId,
+          scopeLabel: entity.title,
+          ownerId: owner.id,
+          characterId: charId,
+          characterName: profile.name,
+          conversationId: convId,
+        },
+      });
+      assistantReplyText = aiReplyResult.text;
+      await this.persistStructuredNpcStateDelta(charEntity, aiReplyResult);
+    }
+    const normalizedAssistantReplyText =
+      aiReplyResult?.structuredPlan?.behavior === 'IGNORE'
+        ? ''
+        : resolveAssistantReplyText({
+            text: assistantReplyText,
+            promptText: resolvedInput.promptText,
+            plan: replyModalities,
+            fallbackText: '收到。',
+          });
     if (
       normalizedAssistantReplyText &&
       isSelfConversation &&
@@ -1111,6 +1132,9 @@ export class ChatService {
         };
       }
     }
+    if (!normalizedAssistantReplyText) {
+      this.conversationHistory.set(convId, history);
+    }
 
     const runtimeRules = await this.replyLogicRules.getRules();
     if (
@@ -1155,6 +1179,29 @@ export class ChatService {
     return {
       messages: results,
     };
+  }
+
+  private async persistStructuredNpcStateDelta(
+    character: CharacterEntity | null,
+    result?: GenerateReplyResult,
+  ) {
+    const plan = result?.structuredPlan;
+    if (!character || !plan) {
+      return;
+    }
+
+    const currentState = normalizeNpcStateVector(
+      character.profile?.stateVector,
+      buildInitialNpcStateVector({
+        intimacyLevel: character.intimacyLevel,
+      }),
+    );
+    character.profile = {
+      ...character.profile,
+      stateVector: applyNpcStateDelta(currentState, plan.stateDelta),
+      stateUpdatedAt: new Date().toISOString(),
+    };
+    await this.characters.upsert(character);
   }
 
   private async planAssistantReplyModalities(input: {
@@ -1474,7 +1521,8 @@ export class ChatService {
     text: string,
     attachment?: MessageAttachment,
   ) {
-    const generatedHistoryText = resolveGeneratedAttachmentHistoryText(attachment);
+    const generatedHistoryText =
+      resolveGeneratedAttachmentHistoryText(attachment);
     if (generatedHistoryText) {
       return generatedHistoryText;
     }
@@ -2065,7 +2113,10 @@ export class ChatService {
         return `发来一张图片，内容大致是：${generatedImagePrompt}${dimensions}${captionText}`.trim();
       }
       if (generatedImageHistoryText) {
-        return [generatedImageHistoryText, caption ? `补充说明：${caption}` : '']
+        return [
+          generatedImageHistoryText,
+          caption ? `补充说明：${caption}` : '',
+        ]
           .filter(Boolean)
           .join('，')
           .trim();

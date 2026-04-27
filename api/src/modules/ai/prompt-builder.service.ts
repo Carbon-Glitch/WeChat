@@ -5,6 +5,7 @@ import {
   SceneKey,
 } from './ai.types';
 import { buildNaturalDialogueGuideline } from './prompt-naturalness';
+import { buildNpcStatePromptSection } from './npc-state-vector';
 import { ReplyLogicRulesService } from './reply-logic-rules.service';
 import { WorldService } from '../world/world.service';
 import type {
@@ -212,6 +213,10 @@ export class PromptBuilderService {
       parts.push(`<memory>\n${memContent.trim()}\n</memory>`);
     }
 
+    if (scene === 'chat') {
+      parts.push(buildNpcStatePromptSection(profile));
+    }
+
     // 4. 当前上下文（仅 chat / proactive 场景）
     if (context && (scene === 'chat' || scene === 'proactive')) {
       const activityDesc = context.currentActivity
@@ -266,6 +271,7 @@ export class PromptBuilderService {
       ...sections
         .filter((section) => section.active)
         .map((section) => section.content),
+      buildNpcStatePromptSection(profile),
       '</system_prompt>',
     ].filter(Boolean);
 

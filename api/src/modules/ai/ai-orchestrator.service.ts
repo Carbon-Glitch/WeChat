@@ -10,6 +10,7 @@ import {
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { ConfigService } from '@nestjs/config';
+import Instructor from '@instructor-ai/instructor';
 import OpenAI, { toFile } from 'openai';
 import {
   AiMessagePart,
@@ -30,6 +31,11 @@ import {
   buildDynamicChatContextSection,
   stripTrailingDuplicateUserTurn,
 } from './chat-context-signals';
+import {
+  normalizeStructuredReplyPlan,
+  StructuredReplyPlanSchema,
+  structuredPlanToReplyText,
+} from './npc-state-vector';
 import { validateGeneratedSceneOutput } from './moment-output-validator';
 import { MomentGenerationContextService } from './moment-generation-context.service';
 import { buildNativeAudioModelCandidates } from './native-audio-routing';
@@ -1363,6 +1369,48 @@ export class AiOrchestratorService {
         allowImageInput,
         allowAudioInput,
       );
+      if (!isGroupChat && !hasImageInput && !hasAudioInput) {
+        try {
+          const instructor = Instructor({
+            client,
+            mode: 'TOOLS',
+          });
+          const rawPlan = await instructor.chat.completions.create({
+            model: provider.model,
+            messages: [
+              {
+                role: 'system',
+                content: `${systemPrompt}\n\n<structured_reply_contract>\n你必须用工具返回结构化结果：behavior、messages、stateDelta、stateRationale。\n- messages 是真正发给用户的聊天内容，不要写解释、JSON、标题或旁白。\n- 如果 behavior=IGNORE，messages 必须为空；否则至少 1 条。\n- BURST 才拆成 2-4 条，普通回复不要硬拆。\n- stateDelta 是内部状态变化，通常只有 2-3 项非 0。\n</structured_reply_contract>`,
+              },
+              ...historyMessages,
+              currentMessage,
+            ],
+            max_tokens: 650,
+            temperature: request.temperature ?? 0.85,
+            response_model: {
+              schema: StructuredReplyPlanSchema,
+              name: 'NpcReplyPlan',
+            },
+            max_retries: 1,
+          });
+          const plan = normalizeStructuredReplyPlan(rawPlan);
+          const text =
+            structuredPlanToReplyText(plan) ||
+            (plan.behavior === 'IGNORE' ? '' : emptyTextFallback || '收到。');
+          const usage = this.normalizeUsageMetrics(rawPlan._meta?.usage);
+          return {
+            text,
+            tokensUsed: usage.totalTokens ?? 0,
+            usage,
+            model: provider.model,
+            structuredPlan: plan,
+          };
+        } catch (error) {
+          this.logger.warn(
+            `Structured chat reply failed, falling back to plain text: ${this.extractErrorMessage(error)}`,
+          );
+        }
+      }
       const response = await client.chat.completions.create({
         model: provider.model,
         messages: [

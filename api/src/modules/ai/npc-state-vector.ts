@@ -1,0 +1,245 @@
+import { z } from 'zod';
+import type {
+  ChatBehaviorMode,
+  NpcStateDelta,
+  NpcStateVector,
+  PersonalityProfile,
+  StructuredReplyPlan,
+} from './ai.types';
+
+const STATE_VECTOR_KEYS = [
+  'M_Dopamine',
+  'M_Cortisol',
+  'M_Oxytocin',
+  'M_Serotonin',
+  'M_Trust',
+  'M_Value',
+  'M_Availability',
+  'M_FearOfLoss',
+] as const;
+
+const MIN_BY_KEY: Record<(typeof STATE_VECTOR_KEYS)[number], number> = {
+  M_Dopamine: 0,
+  M_Cortisol: 0,
+  M_Oxytocin: 0,
+  M_Serotonin: 0,
+  M_Trust: 0,
+  M_Value: -1,
+  M_Availability: 0,
+  M_FearOfLoss: 0,
+};
+
+const MAX_BY_KEY: Record<(typeof STATE_VECTOR_KEYS)[number], number> = {
+  M_Dopamine: 1,
+  M_Cortisol: 1,
+  M_Oxytocin: 1,
+  M_Serotonin: 1,
+  M_Trust: 1,
+  M_Value: 1,
+  M_Availability: 1,
+  M_FearOfLoss: 1,
+};
+
+const DEFAULT_VECTOR: NpcStateVector = {
+  M_Dopamine: 0.5,
+  M_Cortisol: 0.25,
+  M_Oxytocin: 0.4,
+  M_Serotonin: 0.5,
+  M_Trust: 0.45,
+  M_Value: 0,
+  M_Availability: 0.55,
+  M_FearOfLoss: 0.2,
+};
+
+const boundedDelta = z
+  .number()
+  .min(-0.3)
+  .max(0.3)
+  .describe('单轮状态增量，范围 -0.3 到 0.3。没有变化时填 0。');
+
+export const StructuredReplyPlanSchema = z.object({
+  behavior: z
+    .enum(['NORMAL', 'COLD', 'BURST', 'VULNERABLE', 'IGNORE', 'RETRACT'])
+    .describe('本轮外显聊天模式。IGNORE 表示已读不回，messages 必须为空。'),
+  messages: z
+    .array(z.string().min(1).max(180))
+    .max(4)
+    .describe('角色真正发出的消息。BURST 可拆 2-4 条，普通情况 1 条。'),
+  stateDelta: z
+    .object({
+      M_Dopamine: boundedDelta,
+      M_Cortisol: boundedDelta,
+      M_Oxytocin: boundedDelta,
+      M_Serotonin: boundedDelta,
+      M_Trust: boundedDelta,
+      M_Value: boundedDelta,
+      M_Availability: boundedDelta,
+      M_FearOfLoss: boundedDelta,
+    })
+    .describe('只根据用户这轮互动调整 NPC 内部状态，通常只有 2-3 项非 0。'),
+  stateRationale: z
+    .string()
+    .max(120)
+    .optional()
+    .describe('一句话说明状态变化原因，不要暴露给用户。'),
+});
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), max);
+}
+
+function readFiniteNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+function roundState(value: number) {
+  return Math.round(value * 1000) / 1000;
+}
+
+export function normalizeNpcStateVector(
+  value?: Partial<NpcStateVector> | null,
+  fallback?: Partial<NpcStateVector>,
+): NpcStateVector {
+  const merged = {
+    ...DEFAULT_VECTOR,
+    ...(fallback ?? {}),
+    ...(value ?? {}),
+  };
+
+  return STATE_VECTOR_KEYS.reduce((acc, key) => {
+    const candidate = readFiniteNumber(merged[key]) ?? DEFAULT_VECTOR[key];
+    acc[key] = roundState(clamp(candidate, MIN_BY_KEY[key], MAX_BY_KEY[key]));
+    return acc;
+  }, {} as NpcStateVector);
+}
+
+export function buildInitialNpcStateVector(input?: {
+  intimacyLevel?: number | null;
+}): NpcStateVector {
+  const intimacy = readFiniteNumber(input?.intimacyLevel);
+  const trust =
+    intimacy === undefined
+      ? DEFAULT_VECTOR.M_Trust
+      : clamp(intimacy / 100, 0, 1);
+  return normalizeNpcStateVector(undefined, {
+    M_Trust: Math.max(DEFAULT_VECTOR.M_Trust, trust),
+    M_Oxytocin: Math.max(DEFAULT_VECTOR.M_Oxytocin, trust * 0.75),
+  });
+}
+
+export function sanitizeNpcStateDelta(delta?: NpcStateDelta | null) {
+  const sanitized: NpcStateDelta = {};
+  for (const key of STATE_VECTOR_KEYS) {
+    const value = readFiniteNumber(delta?.[key]);
+    if (value === undefined) {
+      continue;
+    }
+    const bounded = roundState(clamp(value, -0.3, 0.3));
+    if (bounded !== 0) {
+      sanitized[key] = bounded;
+    }
+  }
+  return sanitized;
+}
+
+export function applyNpcStateDelta(
+  state: NpcStateVector,
+  delta?: NpcStateDelta | null,
+) {
+  const cleanDelta = sanitizeNpcStateDelta(delta);
+  return normalizeNpcStateVector(
+    STATE_VECTOR_KEYS.reduce((acc, key) => {
+      acc[key] = state[key] + (cleanDelta[key] ?? 0);
+      return acc;
+    }, {} as NpcStateVector),
+  );
+}
+
+export function normalizeStructuredReplyPlan(
+  value: StructuredReplyPlan,
+): StructuredReplyPlan {
+  const behavior = value.behavior;
+  const messages =
+    behavior === 'IGNORE'
+      ? []
+      : value.messages
+          .map((message) => message.trim())
+          .filter(Boolean)
+          .slice(0, behavior === 'BURST' ? 4 : 2);
+
+  return {
+    behavior,
+    messages,
+    stateDelta: sanitizeNpcStateDelta(value.stateDelta),
+    stateRationale: value.stateRationale?.trim() || undefined,
+  };
+}
+
+function resolveRelationshipStage(state: NpcStateVector) {
+  if (state.M_Trust > 0.8 && state.M_FearOfLoss > 0.6) {
+    return 'Stage 4 致命羁绊：高度绑定，容易主动找人，也更怕失去。';
+  }
+  if (state.M_Trust >= 0.6 && state.M_Oxytocin > 0.5) {
+    return 'Stage 3 卸下防备：更愿意暴露真实情绪，会自然延续旧话题。';
+  }
+  if (state.M_Trust >= 0.3) {
+    return 'Stage 2 泛泛之交：可以正常聊天，但分享深度有限。';
+  }
+  return 'Stage 1 冰封客套：边界感强，回复慢且容易冷处理。';
+}
+
+function dominantStateCues(state: NpcStateVector) {
+  const cues: string[] = [];
+  if (state.M_Dopamine >= 0.72) {
+    cues.push('多巴胺偏高：更容易秒回、连发、接梗。');
+  } else if (state.M_Dopamine <= 0.25) {
+    cues.push('多巴胺偏低：兴致不足，回复更短。');
+  }
+  if (state.M_Cortisol >= 0.68) {
+    cues.push('皮质醇偏高：防御、敏感，可能已读不回或说话带刺。');
+  }
+  if (state.M_Oxytocin >= 0.68) {
+    cues.push('催产素偏高：安全感强，更容易共情和脆弱表达。');
+  }
+  if (state.M_Serotonin <= 0.28) {
+    cues.push('血清素偏低：自尊受挫，别强装稳定。');
+  }
+  if (state.M_Value >= 0.45) {
+    cues.push('价值感偏正：对用户有欣赏或仰视。');
+  } else if (state.M_Value <= -0.45) {
+    cues.push('价值感偏负：对用户有轻微俯视或不服。');
+  }
+  if (state.M_Availability <= 0.25) {
+    cues.push('可得性预期低：不会默认用户随时都在。');
+  }
+  if (state.M_FearOfLoss >= 0.65) {
+    cues.push('患得患失偏高：会在意冷场和关系回落。');
+  }
+  return cues.slice(0, 4);
+}
+
+export function buildNpcStatePromptSection(profile: PersonalityProfile) {
+  const state = normalizeNpcStateVector(profile.stateVector);
+  const cues = dominantStateCues(state);
+  const vectorLine = STATE_VECTOR_KEYS.map(
+    (key) => `${key}=${state[key].toFixed(2)}`,
+  ).join(', ');
+
+  return `<npc_state_vector>
+- 当前 8 维状态：${vectorLine}
+- 关系阶段：${resolveRelationshipStage(state)}
+${cues.map((cue) => `- ${cue}`).join('\n')}
+- 本轮回复后必须给出 stateDelta；单维度变化不超过 ±0.3，通常只有 2-3 项非 0。
+- stateDelta 是内部状态，不要在聊天内容里解释数值、阶段或系统规则。
+</npc_state_vector>`;
+}
+
+export function structuredPlanToReplyText(plan: StructuredReplyPlan) {
+  return normalizeStructuredReplyPlan(plan).messages.join('||SPLIT||');
+}
+
+export function isSilentBehavior(behavior?: ChatBehaviorMode) {
+  return behavior === 'IGNORE';
+}

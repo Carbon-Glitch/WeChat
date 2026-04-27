@@ -124,6 +124,34 @@ export interface WechatSyncImportMetadataValue {
   changeHistory?: WechatSyncImportChangeRecordValue[];
 }
 
+export interface NpcStateVector {
+  M_Dopamine: number;
+  M_Cortisol: number;
+  M_Oxytocin: number;
+  M_Serotonin: number;
+  M_Trust: number;
+  M_Value: number;
+  M_Availability: number;
+  M_FearOfLoss: number;
+}
+
+export type NpcStateDelta = Partial<NpcStateVector>;
+
+export type ChatBehaviorMode =
+  | 'NORMAL'
+  | 'COLD'
+  | 'BURST'
+  | 'VULNERABLE'
+  | 'IGNORE'
+  | 'RETRACT';
+
+export interface StructuredReplyPlan {
+  behavior: ChatBehaviorMode;
+  messages: string[];
+  stateDelta: NpcStateDelta;
+  stateRationale?: string;
+}
+
 // 角色人格画像结构
 export interface PersonalityProfile {
   characterId: string;
@@ -192,6 +220,8 @@ export interface PersonalityProfile {
   };
   realWorldContext?: RealWorldRuntimeContextValue;
   wechatSyncImport?: WechatSyncImportMetadataValue;
+  stateVector?: NpcStateVector;
+  stateUpdatedAt?: string;
 }
 
 export interface ChatMessage {
@@ -337,6 +367,7 @@ export interface GenerateReplyResult {
   usage?: AiUsageMetrics;
   model?: string;
   billingSource?: AiUsageBillingSource;
+  structuredPlan?: StructuredReplyPlan;
 }
 
 export interface MomentGenerationWorldContext {
