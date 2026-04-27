@@ -1,0 +1,191 @@
+import {
+  planChatReplyDelivery,
+  resolveBuiltinStickerAttachment,
+  runChatDeliveryTimeline,
+  splitBurstReplyTexts,
+} from './chat-orchestration';
+
+function createSequenceRng(values: number[]) {
+  let index = 0;
+  return () => {
+    const value = values[index];
+    index += 1;
+    return value ?? values[values.length - 1] ?? 0;
+  };
+}
+
+describe('chat orchestration helpers', () => {
+  it('keeps ignore mode as read-then-silence', () => {
+    const plan = planChatReplyDelivery({
+      context: {
+        behavior: 'IGNORE',
+        replyText: '',
+      },
+      rng: createSequenceRng([0.5]),
+    });
+
+    expect(plan.typing.enabled).toBe(false);
+    expect(plan.emitReadReceipt).toBe(true);
+    expect(plan.readDelayMs).toBeGreaterThanOrEqual(2_000);
+    expect(plan.readDelayMs).toBeLessThanOrEqual(5_000);
+  });
+
+  it('typing duration changes with habits and energy instead of fixed delays', () => {
+    const fastPlan = planChatReplyDelivery({
+      context: {
+        behavior: 'NORMAL',
+        replyText: '今天这个我晚点跟你细说。',
+        dailyState: {
+          dailyMood: '兴奋',
+          dailyEnergy: 0.92,
+          dailyAgenda: [],
+          sleepQuality: 0.9,
+          updatedAt: '2026-04-27T10:00:00.000Z',
+        },
+      },
+      traits: {
+        responseLength: 'short',
+        chatHabits: {
+          burstSendProbability: 0.82,
+        },
+      },
+      rng: createSequenceRng([0.4]),
+    });
+    const slowPlan = planChatReplyDelivery({
+      context: {
+        behavior: 'NORMAL',
+        replyText: '今天这个我晚点跟你细说。',
+        dailyState: {
+          dailyMood: '很累',
+          dailyEnergy: 0.18,
+          dailyAgenda: [],
+          sleepQuality: 0.22,
+          updatedAt: '2026-04-27T10:00:00.000Z',
+        },
+      },
+      traits: {
+        responseLength: 'long',
+        chatHabits: {
+          typingThenCancelProbability: 0.4,
+        },
+      },
+      rng: createSequenceRng([0.4]),
+    });
+
+    expect(fastPlan.typingDurationMs).toBeLessThan(slowPlan.typingDurationMs);
+  });
+
+  it('burst replies become staggered short segments instead of a single push', () => {
+    const replyText =
+      '我刚看到这个，真的有点离谱。你先别急，我马上看完再回你。';
+    const plan = planChatReplyDelivery({
+      context: {
+        behavior: 'BURST',
+        replyText,
+      },
+      traits: {
+        emojiUsage: 'frequent',
+      },
+      rng: createSequenceRng([0.2, 0.2, 0.2]),
+    });
+
+    expect(plan.followUpDelayMs).toBeGreaterThanOrEqual(1_000);
+    expect(splitBurstReplyTexts(replyText)).toEqual([
+      '我刚看到这个，真的有点离谱。',
+      '你先别急，我马上看完再回你。',
+    ]);
+  });
+
+  it('produces semantic sticker and image plans instead of immediate booleans', () => {
+    const plan = planChatReplyDelivery({
+      context: {
+        behavior: 'BURST',
+        replyText: '这会儿就想顺手跟你分享一下。',
+        currentActivity: 'relaxing',
+        dailyState: {
+          dailyMood: '开心',
+          dailyEnergy: 0.84,
+          dailyAgenda: [],
+          sleepQuality: 0.86,
+          updatedAt: '2026-04-27T14:00:00.000Z',
+        },
+        stateVector: {
+          M_Dopamine: 0.9,
+          M_Cortisol: 0.16,
+          M_Oxytocin: 0.78,
+          M_Serotonin: 0.62,
+          M_Trust: 0.88,
+          M_Value: 0.22,
+          M_Availability: 0.74,
+          M_FearOfLoss: 0.24,
+        },
+      },
+      traits: {
+        emojiUsage: 'frequent',
+      },
+      rng: createSequenceRng([0.1, 0.1, 0.1]),
+    });
+
+    expect(plan.sticker?.probability).toBeGreaterThan(0);
+    expect(plan.ambientImage?.probability).toBeGreaterThan(0);
+    expect(
+      resolveBuiltinStickerAttachment({
+        behavior: plan.behavior,
+        mood: plan.sticker?.moodMatch,
+        replyText: '这会儿就想顺手跟你分享一下。',
+        currentActivity: 'relaxing',
+      })?.kind,
+    ).toBe('sticker');
+  });
+
+  it('vulnerable delivery shows hesitation before sending with fake timers', async () => {
+    jest.useFakeTimers();
+    const events: string[] = [];
+    const plan = planChatReplyDelivery({
+      context: {
+        behavior: 'VULNERABLE',
+        replyText: '我刚刚差点不想说了。',
+      },
+      traits: {
+        chatHabits: {
+          typingThenCancelProbability: 0.5,
+        },
+      },
+      rng: createSequenceRng([0.3, 0.3, 0.3, 0.3]),
+    });
+
+    const promise = runChatDeliveryTimeline({
+      plan,
+      messages: [{ type: 'text' as const, text: '我刚刚差点不想说了。' }],
+      onReadReceipt: () => {
+        events.push('read');
+      },
+      onTypingStart: () => {
+        events.push('typing_start');
+      },
+      onTypingStop: () => {
+        events.push('typing_stop');
+      },
+      onMessage: () => {
+        events.push('message');
+      },
+      sleep: (durationMs) =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, durationMs);
+        }),
+    });
+
+    await jest.runAllTimersAsync();
+    await promise;
+
+    expect(events).toEqual([
+      'read',
+      'typing_start',
+      'typing_stop',
+      'typing_start',
+      'message',
+      'typing_stop',
+    ]);
+    jest.useRealTimers();
+  });
+});

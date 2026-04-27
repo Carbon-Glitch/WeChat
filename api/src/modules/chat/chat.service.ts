@@ -63,7 +63,10 @@ import {
   NoteCardAttachment,
   VoiceAttachment,
 } from './chat.types';
-import { CustomStickersService } from './custom-stickers.service';
+import {
+  CustomStickersService,
+  type CustomStickerRecord,
+} from './custom-stickers.service';
 import {
   resolvePrimaryChatAttachmentStorageDir,
   resolveReadableChatAttachmentPath,
@@ -89,6 +92,16 @@ import { MediaInsightJobService } from './media-insight-job.service';
 import { buildDocumentPromptExcerpt } from './document-chunk-selection';
 import { resolveGeneratedAttachmentHistoryText } from './assistant-attachment-history';
 import { describeAttachmentForDisplay } from './attachment-semantic-text';
+import {
+  buildAmbientImagePrompt,
+  findKeywordStickerMatch,
+  planChatReplyDelivery,
+  resolveBuiltinStickerAttachment,
+  splitBurstReplyTexts,
+  type CharacterOrchestrationTraits,
+  type ChatOrchestrationContext,
+  type ChatReplyDeliveryPlan,
+} from './chat-orchestration';
 
 type SendConversationMessageInput =
   | {
@@ -152,6 +165,7 @@ type DeferredAssistantImageReply = {
 type SendConversationResult = {
   messages: Message[];
   replyBehavior?: ChatBehaviorMode;
+  replyDeliveryPlan?: ChatReplyDeliveryPlan;
   scheduledReplyArtifactJobIds?: string[];
 };
 
@@ -1055,6 +1069,46 @@ export class ChatService {
             plan: replyModalities,
             fallbackText: '收到。',
           });
+    const orchestrationContext: ChatOrchestrationContext = {
+      behavior: aiReplyResult?.structuredPlan?.behavior,
+      stateVector: charEntity?.profile?.stateVector ?? profile.stateVector,
+      stateDelta: aiReplyResult?.structuredPlan?.stateDelta,
+      dailyState: charEntity?.profile?.dailyState ?? profile.dailyState,
+      scene: 'chat',
+      currentActivity: chatContext.currentActivity,
+      replyText: normalizedAssistantReplyText,
+      hasExplicitRichReply:
+        replyModalities.includeVoice || Boolean(replyModalities.imagePrompt),
+      now: new Date(),
+    };
+    const orchestrationTraits: CharacterOrchestrationTraits = {
+      name: profile.name,
+      emojiUsage: profile.traits?.emojiUsage,
+      responseLength: profile.traits?.responseLength,
+      chatHabits:
+        charEntity?.profile?.expressionPersonality?.chatHabits ??
+        profile.expressionPersonality?.chatHabits,
+      vulnerabilityTriggers:
+        charEntity?.profile?.expressionPersonality?.vulnerabilityTriggers ??
+        profile.expressionPersonality?.vulnerabilityTriggers,
+    };
+    const replyDeliveryPlan = planChatReplyDelivery({
+      context: orchestrationContext,
+      traits: orchestrationTraits,
+    });
+    const supplementalSticker = await this.resolveReplyStickerAttachment({
+      plan: replyDeliveryPlan,
+      behavior: replyDeliveryPlan.behavior,
+      currentActivity: chatContext.currentActivity,
+      replyText: normalizedAssistantReplyText,
+    });
+    const ambientImagePrompt = await this.resolveAmbientImagePrompt({
+      conversationId: convId,
+      characterId: charId,
+      plan: replyDeliveryPlan,
+      context: orchestrationContext,
+      traits: orchestrationTraits,
+    });
     if (
       normalizedAssistantReplyText &&
       isSelfConversation &&
@@ -1080,7 +1134,10 @@ export class ChatService {
         characterId: charId,
         characterName: profile.name,
         text: normalizedAssistantReplyText,
+        behavior: replyDeliveryPlan.behavior,
         modalities: replyModalities,
+        supplementalSticker,
+        ambientImagePrompt,
       });
       const savedAiEntities = await this.msgRepo.save(
         assistantReply.drafts.map((draft) => this.msgRepo.create(draft)),
@@ -1167,6 +1224,7 @@ export class ChatService {
         return {
           messages: results,
           replyBehavior: aiReplyResult?.structuredPlan?.behavior,
+          replyDeliveryPlan,
           scheduledReplyArtifactJobIds: [scheduledImageJob.id],
         };
       }
@@ -1218,6 +1276,7 @@ export class ChatService {
     return {
       messages: results,
       replyBehavior: aiReplyResult?.structuredPlan?.behavior,
+      replyDeliveryPlan,
     };
   }
 
@@ -1279,7 +1338,10 @@ export class ChatService {
     characterId: string;
     characterName: string;
     text: string;
+    behavior?: ChatBehaviorMode;
     modalities: AssistantReplyModalitiesPlan;
+    supplementalSticker?: MessageAttachment;
+    ambientImagePrompt?: string;
   }): Promise<{
     drafts: Array<
       Pick<
@@ -1313,10 +1375,13 @@ export class ChatService {
     > = [];
 
     // Support burst mode: split long replies by ||SPLIT|| delimiter
-    const textParts = input.text
-      .split('||SPLIT||')
-      .map((part) => part.trim())
-      .filter(Boolean);
+    const textParts =
+      input.behavior === 'BURST'
+        ? splitBurstReplyTexts(input.text)
+        : input.text
+            .split('||SPLIT||')
+            .map((part) => part.trim())
+            .filter(Boolean);
 
     for (let i = 0; i < textParts.length; i++) {
       drafts.push({
@@ -1331,12 +1396,29 @@ export class ChatService {
         attachmentPayload: null as string | null,
       });
     }
-    const deferredImageReply = input.modalities.imagePrompt
+    if (input.supplementalSticker?.kind === 'sticker') {
+      drafts.push({
+        id: `msg_${Date.now()}_ai_sticker_${randomUUID().slice(0, 8)}`,
+        conversationId: input.conversationId,
+        senderType: 'character' as const,
+        senderId: input.characterId,
+        senderName: input.characterName,
+        type: 'sticker' as const,
+        text: `[表情包] ${
+          input.supplementalSticker.label ?? input.supplementalSticker.stickerId
+        }`,
+        attachmentKind: input.supplementalSticker.kind,
+        attachmentPayload: JSON.stringify(input.supplementalSticker),
+      });
+    }
+    const deferredImagePrompt =
+      input.modalities.imagePrompt ?? input.ambientImagePrompt;
+    const deferredImageReply = deferredImagePrompt
       ? {
           conversationId: input.conversationId,
           characterId: input.characterId,
           characterName: input.characterName,
-          imagePrompt: input.modalities.imagePrompt,
+          imagePrompt: deferredImagePrompt,
         }
       : undefined;
 
@@ -1397,6 +1479,89 @@ export class ChatService {
       drafts,
       deferredImageReply,
     };
+  }
+
+  private async resolveReplyStickerAttachment(input: {
+    plan: ChatReplyDeliveryPlan;
+    behavior: ChatBehaviorMode;
+    currentActivity?: string | null;
+    replyText: string;
+  }): Promise<MessageAttachment | undefined> {
+    const stickerPlan = input.plan.sticker;
+    if (!stickerPlan || !input.replyText.trim()) {
+      return undefined;
+    }
+    if (Math.random() >= stickerPlan.probability) {
+      return undefined;
+    }
+
+    const stickerCatalog = await this.customStickersService.getStickerCatalog();
+    const customMatch = findKeywordStickerMatch<CustomStickerRecord>({
+      mood: stickerPlan.moodMatch,
+      replyText: input.replyText,
+      stickers: stickerCatalog.customStickers,
+    });
+    if (customMatch) {
+      return customMatch;
+    }
+
+    return resolveBuiltinStickerAttachment({
+      behavior: input.behavior,
+      mood: stickerPlan.moodMatch,
+      replyText: input.replyText,
+      currentActivity: input.currentActivity,
+    });
+  }
+
+  private async resolveAmbientImagePrompt(input: {
+    conversationId: string;
+    characterId: string;
+    plan: ChatReplyDeliveryPlan;
+    context: ChatOrchestrationContext;
+    traits: CharacterOrchestrationTraits;
+  }) {
+    const ambientImagePlan = input.plan.ambientImage;
+    if (!ambientImagePlan || !input.context.replyText.trim()) {
+      return undefined;
+    }
+
+    let probability = ambientImagePlan.probability;
+    probability *= await this.resolveAmbientImageCooldownMultiplier({
+      conversationId: input.conversationId,
+      characterId: input.characterId,
+      now: input.context.now ?? new Date(),
+    });
+    if (Math.random() >= probability) {
+      return undefined;
+    }
+
+    return buildAmbientImagePrompt({
+      context: input.context,
+      traits: input.traits,
+      plan: input.plan,
+    });
+  }
+
+  private async resolveAmbientImageCooldownMultiplier(input: {
+    conversationId: string;
+    characterId: string;
+    now: Date;
+  }) {
+    const recentAmbientImage = await this.msgRepo.findOne({
+      where: this.buildMessageWhere(
+        input.conversationId,
+        new Date(input.now.getTime() - 10 * 60 * 1000),
+        {
+          senderType: 'character',
+          senderId: input.characterId,
+          type: 'image',
+        },
+      ),
+      order: {
+        createdAt: 'DESC',
+      },
+    });
+    return recentAmbientImage ? 0.3 : 1;
   }
 
   private async syncNarrativeArc(

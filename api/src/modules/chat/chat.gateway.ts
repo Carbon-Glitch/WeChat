@@ -10,7 +10,7 @@ import {
 import { Inject, Logger, forwardRef } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { ChatService } from './chat.service';
-import { AiProviderAuthError, ChatBehaviorMode } from '../ai/ai.types';
+import { AiProviderAuthError } from '../ai/ai.types';
 import { ReplyLogicRulesService } from '../ai/reply-logic-rules.service';
 import type {
   ContactCardAttachment,
@@ -22,6 +22,10 @@ import type {
   NoteCardAttachment,
   VoiceAttachment,
 } from './chat.types';
+import {
+  planChatReplyDelivery,
+  runChatDeliveryTimeline,
+} from './chat-orchestration';
 
 type SendMessagePayload =
   | {
@@ -173,11 +177,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     });
   }
 
-  emitMessageRetracted(
-    roomId: string,
-    messageId: string,
-    retractedAt: string,
-  ) {
+  emitMessageRetracted(roomId: string, messageId: string, retractedAt: string) {
     if (!this.server) {
       return;
     }
@@ -341,15 +341,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     payload: SendMessagePayload,
   ) {
     try {
-      this.emitMessageRead(convId, characterId);
-
-      const readDelay = 400 + Math.random() * 700;
-      await this.sleep(readDelay);
-
-      this.emitTypingStart(convId, characterId, 'reply');
-
-      const { messages, replyBehavior, scheduledReplyArtifactJobIds } =
-        await this.chatService.sendMessageDetailed(convId, payload);
+      const {
+        messages,
+        replyBehavior,
+        replyDeliveryPlan,
+        scheduledReplyArtifactJobIds,
+      } = await this.chatService.sendMessageDetailed(convId, payload);
       const characterMessages = messages.filter(
         (message) => message.senderType === 'character',
       );
@@ -360,58 +357,41 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         this.emitThreadMessage(convId, message);
       }
 
-      if (characterMessages.length > 0) {
-        await this.applyBehaviorPrelude(convId, characterId, replyBehavior);
-        // Send character messages one by one with realistic typing intervals
-        for (let i = 0; i < characterMessages.length; i++) {
-          const msg = characterMessages[i];
-          const textLength =
-            msg.type === 'sticker' ? 0 : (msg.text?.length ?? 0);
+      const deliveryPlan =
+        replyDeliveryPlan ??
+        planChatReplyDelivery({
+          context: {
+            behavior: replyBehavior,
+            replyText: characterMessages
+              .map((message) => message.text)
+              .join(' '),
+          },
+        });
 
-          // Realistic typing speed:
-          // - Short messages (< 20 chars): fast typing, 25-45ms/char
-          // - Medium messages (20-80 chars): normal, 40-65ms/char
-          // - Long messages (> 80 chars): slower, 55-80ms/char (fatigue effect)
-          // - Caps: 300ms minimum (even for stickers / very short replies)
-          // - Caps: 5s maximum (avoid excessive wait for very long messages)
-          let typingSpeed: number;
-          if (textLength < 20) {
-            typingSpeed = 25 + Math.random() * 20;
-          } else if (textLength <= 80) {
-            typingSpeed = 40 + Math.random() * 25;
-          } else {
-            typingSpeed = 55 + Math.random() * 25;
-          }
-          const typingDelay = Math.min(
-            Math.max(textLength * typingSpeed, 300),
-            5_000,
-          );
-          await this.sleep(
-            this.resolveBehaviorTypingDelay(typingDelay, replyBehavior),
-          );
+      await runChatDeliveryTimeline({
+        plan: deliveryPlan,
+        messages: characterMessages,
+        onReadReceipt: () => {
+          this.emitMessageRead(convId, characterId);
+        },
+        onTypingStart: () => {
+          this.emitTypingStart(convId, characterId, 'reply');
+        },
+        onTypingStop: () => {
+          this.emitTypingStop(convId, characterId, 'reply');
+        },
+        onMessage: (message) => {
+          this.emitThreadMessage(convId, message);
+        },
+        sleep: (durationMs) => this.sleep(durationMs),
+      });
 
-          this.emitThreadMessage(convId, msg);
-
-          // Burst mode: if there are more messages, pause before next typing
-          // Pause varies by message length: longer messages → longer pause to "think"
-          if (i < characterMessages.length - 1) {
-            this.emitTypingStop(convId, characterId, 'reply');
-            const pauseDelay = this.resolveBehaviorPauseDelay(
-              1_500 + Math.random() * 2_500 + textLength * 10,
-              replyBehavior,
-            );
-            await this.sleep(Math.min(pauseDelay, 5_000));
-            this.emitTypingStart(convId, characterId, 'reply');
-          }
-        }
-      }
-
-      this.emitTypingStop(convId, characterId, 'reply');
-
-      // RETRACT behavior: retract the last character message after a delay
-      if (replyBehavior === 'RETRACT' && characterMessages.length > 0) {
+      if (
+        deliveryPlan.retractDelayMs &&
+        (replyBehavior === 'RETRACT' || deliveryPlan.behavior === 'RETRACT') &&
+        characterMessages.length > 0
+      ) {
         const lastMessage = characterMessages[characterMessages.length - 1];
-        const retractDelayMs = 5_000 + Math.random() * 10_000;
         setTimeout(() => {
           void this.chatService
             .retractMessage(convId, lastMessage.id)
@@ -422,9 +402,26 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
                   lastMessage.id,
                   retracted.retractedAt.toISOString(),
                 );
+                if (
+                  deliveryPlan.retractFollowUp?.suggestedText &&
+                  Math.random() < deliveryPlan.retractFollowUp.probability
+                ) {
+                  setTimeout(() => {
+                    void this.chatService
+                      .saveProactiveMessage(
+                        convId,
+                        characterId,
+                        lastMessage.senderName,
+                        deliveryPlan.retractFollowUp?.suggestedText ?? '算了',
+                      )
+                      .then((followUpMessage) => {
+                        this.emitThreadMessage(convId, followUpMessage);
+                      });
+                  }, deliveryPlan.retractFollowUp.delayMs);
+                }
               }
             });
-        }, retractDelayMs);
+        }, deliveryPlan.retractDelayMs);
       }
 
       void this.chatService.activateReplyArtifactJobs(
@@ -547,55 +544,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   private resolveQuietWindowMs(payload: SendMessagePayload) {
-    const text =
-      'text' in payload && payload.text ? payload.text.trim() : '';
-    const base =
-      text.length <= 8 ? 1_200 : text.length <= 40 ? 1_700 : 2_200;
+    const text = 'text' in payload && payload.text ? payload.text.trim() : '';
+    const base = text.length <= 8 ? 1_200 : text.length <= 40 ? 1_700 : 2_200;
     return base + Math.random() * 700;
-  }
-
-  private async applyBehaviorPrelude(
-    convId: string,
-    characterId: string,
-    behavior?: ChatBehaviorMode,
-  ) {
-    if (behavior === 'VULNERABLE' || behavior === 'RETRACT') {
-      this.emitTypingStop(convId, characterId, 'reply');
-      await this.sleep(1_200 + Math.random() * 2_400);
-      this.emitTypingStart(convId, characterId, 'reply');
-    }
-
-    if (behavior === 'COLD') {
-      await this.sleep(1_500 + Math.random() * 2_500);
-    }
-  }
-
-  private resolveBehaviorTypingDelay(
-    typingDelay: number,
-    behavior?: ChatBehaviorMode,
-  ) {
-    if (behavior === 'COLD') {
-      return Math.min(typingDelay * 1.7 + 800, 7_500);
-    }
-    if (behavior === 'BURST') {
-      return Math.max(typingDelay * 0.65, 250);
-    }
-    if (behavior === 'VULNERABLE') {
-      return Math.min(typingDelay * 1.25 + 500, 6_500);
-    }
-    return typingDelay;
-  }
-
-  private resolveBehaviorPauseDelay(
-    pauseDelay: number,
-    behavior?: ChatBehaviorMode,
-  ) {
-    if (behavior === 'BURST') {
-      return 500 + Math.random() * 1_500;
-    }
-    if (behavior === 'COLD') {
-      return pauseDelay + 1_500;
-    }
-    return pauseDelay;
   }
 }
