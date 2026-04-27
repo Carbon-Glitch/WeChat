@@ -536,6 +536,24 @@ export class PromptBuilderService {
         traits.emojiUsage
       ] ?? '偶尔'
     }`;
+
+    const chatHabits = profile.expressionPersonality?.chatHabits;
+    if (chatHabits) {
+      const habitDescs: string[] = [];
+      if (chatHabits.retractProbability > 0.1)
+        habitDescs.push(`撤回概率 ${Math.round(chatHabits.retractProbability * 100)}%`);
+      if (chatHabits.burstSendProbability > 0.1)
+        habitDescs.push(`连发概率 ${Math.round(chatHabits.burstSendProbability * 100)}%`);
+      if (chatHabits.editWithinSeconds > 0)
+        habitDescs.push(`常在 ${chatHabits.editWithinSeconds} 秒内修改`);
+      if (habitDescs.length) {
+        personalitySection += `\n聊天习惯：${habitDescs.join('，')}`;
+      }
+    }
+    if (profile.expressionPersonality?.vulnerabilityTriggers?.length) {
+      personalitySection += `\n脆弱触发器：${profile.expressionPersonality.vulnerabilityTriggers.join('、')}`;
+    }
+
     personalitySection += `\n</personality_and_tone>`;
 
     let behaviorSection = '';
