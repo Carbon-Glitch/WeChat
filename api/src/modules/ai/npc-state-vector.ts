@@ -304,3 +304,58 @@ export function structuredPlanToReplyText(plan: StructuredReplyPlan) {
 export function isSilentBehavior(behavior?: ChatBehaviorMode) {
   return behavior === 'IGNORE';
 }
+
+export function buildDefaultPersonalityExtensions(input?: {
+  name?: string;
+  intimacyLevel?: number;
+}): Pick<
+  PersonalityProfile,
+  'expressionPersonality' | 'growthArc' | 'socialLedger' | 'dailyState'
+> {
+  const intimacy = input?.intimacyLevel ?? 0;
+  const stage: NonNullable<PersonalityProfile['growthArc']>['currentStage'] =
+    intimacy >= 80
+      ? 'intimate'
+      : intimacy >= 50
+        ? 'close'
+        : intimacy >= 20
+          ? 'friend'
+          : intimacy >= 5
+            ? 'acquaintance'
+            : 'stranger';
+
+  return {
+    expressionPersonality: {
+      momentStyle: {
+        imageTextRatio: 'balanced',
+        preferredHours: [9, 12, 18, 21],
+        visibilityDefault: 'all',
+      },
+      chatHabits: {
+        retractProbability: 0.05,
+        typingThenCancelProbability: 0.1,
+        burstSendProbability: 0.05,
+        editWithinSeconds: 0,
+      },
+      vulnerabilityTriggers: [],
+    },
+    growthArc: {
+      currentStage: stage,
+      stageProgress: Math.min(intimacy / 100, 0.99),
+      currentGoals: [],
+      currentStruggles: [],
+    },
+    socialLedger: {
+      unresolvedThreads: [],
+      impressions: [],
+      secrets: [],
+    },
+    dailyState: {
+      dailyMood: '平静',
+      dailyEnergy: 0.6,
+      dailyAgenda: [],
+      sleepQuality: 0.7,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+}

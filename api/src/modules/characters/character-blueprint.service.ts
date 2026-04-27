@@ -19,6 +19,7 @@ import { CharacterBlueprintRevisionEntity } from './character-blueprint-revision
 import { CharacterEntity } from './character.entity';
 import { AiOrchestratorService } from '../ai/ai-orchestrator.service';
 import { PromptBuilderService } from '../ai/prompt-builder.service';
+import { buildDefaultPersonalityExtensions } from '../ai/npc-state-vector';
 
 type RevisionChangeSource =
   | 'publish'
@@ -926,7 +927,9 @@ export class CharacterBlueprintService {
       expertDomains: recipe.expertise.expertDomains.length
         ? [...recipe.expertise.expertDomains]
         : ['general'],
-      profile: {} as CharacterEntity['profile'],
+      profile: {
+        ...buildDefaultPersonalityExtensions({ intimacyLevel: 0 }),
+      } as CharacterEntity['profile'],
       activityFrequency: recipe.lifeStrategy.activityFrequency.trim() || 'normal',
       momentsFrequency: recipe.lifeStrategy.momentsFrequency,
       feedFrequency: recipe.lifeStrategy.feedFrequency,
