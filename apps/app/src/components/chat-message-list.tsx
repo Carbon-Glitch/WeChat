@@ -2656,7 +2656,7 @@ export function ChatMessageList({
           (previousMessage?.senderType === "user" &&
             recalledMessageIdSet.has(previousMessage.id));
         const isRecalled =
-          message.senderType === "user" && recalledMessageIdSet.has(message.id);
+          recalledMessageIdSet.has(message.id) || Boolean(message.retractedAt);
         const isSystem =
           message.type === "system" || message.senderType === "system";
         const isHighlighted = message.id === resolvedHighlightedMessageId;
