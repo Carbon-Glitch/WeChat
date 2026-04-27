@@ -17,6 +17,7 @@ import { FriendshipEntity } from '../social/friendship.entity';
 import { SocialService } from '../social/social.service';
 import { FeedService } from '../feed/feed.service';
 import { SystemConfigService } from '../config/config.service';
+import { buildDefaultPersonalityExtensions } from '../ai/npc-state-vector';
 import type {
   WechatSyncContactBundleValue,
   WechatSyncHistoryResponseValue,
@@ -655,6 +656,7 @@ export class WechatSyncAdminService {
       isTemplate: false,
       expertDomains,
       profile: {
+        ...buildDefaultPersonalityExtensions({ name, intimacyLevel: 0 }),
         characterId: id,
         name,
         relationship,
