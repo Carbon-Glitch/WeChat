@@ -99,3 +99,5 @@ apps/app/node_modules/.vite/
 apps/admin/node_modules/.vite/
 apps/android-shell/android-shell.config.local.json
 apps/android-shell/android-signing.local.properties
+
+.omx/
