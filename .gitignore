@@ -101,3 +101,7 @@ apps/android-shell/android-shell.config.local.json
 apps/android-shell/android-signing.local.properties
 
 .omx/
+
+# 参考项目（不上传）
+参考项目/
+
