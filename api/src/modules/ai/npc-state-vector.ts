@@ -386,6 +386,25 @@ export function isSilentBehavior(behavior?: ChatBehaviorMode) {
   return behavior === 'IGNORE';
 }
 
+/**
+ * 情绪衰减：将当前状态向量向 baseline 回归
+ *
+ * 神经科学基础：情绪会随时间向个体的 emotional baseline 回归（情绪稳态）。
+ * decayRate 越大回归越快（情绪恢复力强），越小越慢（情绪惯性大）。
+ */
+export function decayNpcStateVector(
+  current: NpcStateVector,
+  baseline: NpcStateVector,
+  decayRate: number = 0.12,
+): NpcStateVector {
+  const result = { ...current };
+  for (const key of STATE_VECTOR_KEYS) {
+    const diff = baseline[key] - current[key];
+    result[key] = current[key] + diff * decayRate;
+  }
+  return normalizeNpcStateVector(result);
+}
+
 export function buildDefaultPersonalityExtensions(input?: {
   name?: string;
   intimacyLevel?: number;

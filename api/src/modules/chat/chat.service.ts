@@ -28,6 +28,7 @@ import {
   applyNpcStateDelta,
   buildInitialNpcStateVector,
   normalizeNpcStateVector,
+  decayNpcStateVector,
 } from '../ai/npc-state-vector';
 import { WorldOwnerService } from '../auth/world-owner.service';
 import { REMINDER_CHARACTER_ID } from '../characters/reminder-character';
@@ -37,6 +38,8 @@ import {
   syncLegacyDailyStateProjection,
 } from '../characters/character-runtime-state';
 import { CharactersService } from '../characters/characters.service';
+import { EmotionalCouplingService } from '../ai/emotional-coupling.service';
+import { SocialLedgerUpdaterService } from '../ai/social-ledger-updater.service';
 import { NarrativeService } from '../narrative/narrative.service';
 import { ReminderRuntimeService } from '../reminder-runtime/reminder-runtime.service';
 import { ActionRuntimeService } from '../action-runtime/action-runtime.service';
@@ -244,6 +247,8 @@ export class ChatService {
     @Inject(forwardRef(() => ReplyArtifactJobService))
     private readonly replyArtifactJobs: ReplyArtifactJobService,
     private readonly mediaInsightJobs: MediaInsightJobService,
+    private readonly emotionalCoupling: EmotionalCouplingService,
+    private readonly socialLedgerUpdater: SocialLedgerUpdaterService,
     @InjectRepository(ConversationEntity)
     private convRepo: Repository<ConversationEntity>,
     @InjectRepository(MessageEntity)
@@ -1371,7 +1376,26 @@ export class ChatService {
         },
       });
       assistantReplyText = aiReplyResult?.text ?? delegatedReplyText;
-      await this.persistStructuredNpcStateDelta(charEntity, aiReplyResult);
+      await this.persistStructuredNpcStateDelta(charEntity, aiReplyResult, {
+        userMessageText: input.resolvedInput.promptText,
+        assistantReplyText,
+        turnSemantics,
+        conversationHistoryLength: input.replyConversationHistory.length,
+        lastUserReplyDelayMs: input.entity.lastActivityAt
+          ? Math.max(0, input.sourceMessageCreatedAt.getTime() - input.entity.lastActivityAt.getTime())
+          : undefined,
+        usageContext: {
+          surface: 'app',
+          scene: 'chat_reply_expression',
+          scopeType: 'conversation',
+          scopeId: convId,
+          scopeLabel: input.entity.title,
+          ownerId: input.ownerId,
+          characterId: charId,
+          characterName: effectiveProfile.name,
+          conversationId: convId,
+        },
+      });
     } else if (selfAgentResult.handled) {
       assistantReplyText = selfAgentResult.responseText?.trim() ?? '';
     } else if (actionResult.handled) {
@@ -1402,7 +1426,26 @@ export class ChatService {
         },
       });
       assistantReplyText = aiReplyResult.text;
-      await this.persistStructuredNpcStateDelta(charEntity, aiReplyResult);
+      await this.persistStructuredNpcStateDelta(charEntity, aiReplyResult, {
+        userMessageText: input.resolvedInput.promptText,
+        assistantReplyText,
+        turnSemantics,
+        conversationHistoryLength: input.replyConversationHistory.length,
+        lastUserReplyDelayMs: input.entity.lastActivityAt
+          ? Math.max(0, input.sourceMessageCreatedAt.getTime() - input.entity.lastActivityAt.getTime())
+          : undefined,
+        usageContext: {
+          surface: 'app',
+          scene: 'chat_reply',
+          scopeType: 'conversation',
+          scopeId: convId,
+          scopeLabel: input.entity.title,
+          ownerId: input.ownerId,
+          characterId: charId,
+          characterName: effectiveProfile.name,
+          conversationId: convId,
+        },
+      });
     }
     const normalizedAssistantReplyText =
       aiReplyResult?.structuredPlan?.behavior === 'IGNORE'
@@ -1568,6 +1611,24 @@ export class ChatService {
   private async persistStructuredNpcStateDelta(
     character: CharacterEntity | null,
     result?: GenerateReplyResult,
+    turnContext?: {
+      userMessageText: string;
+      assistantReplyText: string;
+      turnSemantics: ChatTurnSemantics;
+      conversationHistoryLength: number;
+      lastUserReplyDelayMs?: number;
+      usageContext: {
+        surface: 'app';
+        scene: string;
+        scopeType: 'conversation';
+        scopeId: string;
+        scopeLabel: string;
+        ownerId: string;
+        characterId: string;
+        characterName: string;
+        conversationId: string;
+      };
+    },
   ) {
     const plan = result?.structuredPlan;
     if (!character || !plan) {
@@ -1579,17 +1640,86 @@ export class ChatService {
       return;
     }
 
-    const currentState = normalizeNpcStateVector(
+    const baseline = buildInitialNpcStateVector({
+      intimacyLevel: character.intimacyLevel,
+    });
+    let currentState = normalizeNpcStateVector(
       runtimeProfile.stateVector,
-      buildInitialNpcStateVector({
-        intimacyLevel: character.intimacyLevel,
-      }),
+      baseline,
     );
+
+    // 1. 应用 LLM 生成的 stateDelta
+    currentState = applyNpcStateDelta(currentState, plan.stateDelta);
+
+    // 2. 应用情感耦合（动态状态演化）
+    if (turnContext) {
+      const coupling = this.emotionalCoupling.computeCoupling({
+        previousState: currentState,
+        userMessageLength: turnContext.userMessageText.length,
+        assistantReplyPlan: plan,
+        turnSemantics: turnContext.turnSemantics,
+        conversationHistoryLength: turnContext.conversationHistoryLength,
+        lastUserReplyDelayMs: turnContext.lastUserReplyDelayMs,
+      });
+
+      // 应用耦合增量
+      currentState = applyNpcStateDelta(currentState, coupling.stateDelta);
+
+      // 情绪衰减：向 baseline 回归
+      currentState = this.emotionalCoupling.decayStateVector(
+        currentState,
+        baseline,
+      );
+
+      // 能量消耗
+      const currentEnergy = character.dailyEnergy ?? 60;
+      character.dailyEnergy = Math.max(
+        10,
+        Math.round(currentEnergy - coupling.energyCost * 100),
+      );
+
+      this.logger.debug(
+        `[EmotionalCoupling] ${character.name}: ${coupling.rationale}`,
+      );
+    }
+
+    // 3. 更新 profile
     character.profile = {
       ...runtimeProfile,
-      stateVector: applyNpcStateDelta(currentState, plan.stateDelta),
+      stateVector: currentState,
       stateUpdatedAt: new Date().toISOString(),
     };
+
+    // 4. 更新社交账本（异步，失败不影响主流程）
+    if (turnContext && runtimeProfile.socialLedger) {
+      try {
+        const ledgerResult = await this.socialLedgerUpdater.updateLedger({
+          previousLedger: runtimeProfile.socialLedger,
+          userMessageText: turnContext.userMessageText,
+          assistantReplyText: turnContext.assistantReplyText,
+          assistantReplyPlan: plan,
+          conversationTurnCount: turnContext.conversationHistoryLength,
+          currentTrust: currentState.M_Trust,
+          currentOxytocin: currentState.M_Oxytocin,
+          satisfactionDelta: 0, // Phase 1 简化为 0，后续可从 coupling 获取
+          usageContext: turnContext.usageContext,
+        });
+        if (ledgerResult.hasChanges) {
+          character.profile = {
+            ...character.profile,
+            socialLedger: ledgerResult.updatedLedger,
+          };
+          this.logger.debug(
+            `[SocialLedger] ${character.name}: ${ledgerResult.changeSummary}`,
+          );
+        }
+      } catch (e) {
+        this.logger.warn(
+          `[SocialLedger] ${character.name} 更新失败: ${e}`,
+        );
+      }
+    }
+
     syncLegacyDailyStateProjection(character);
     await this.characters.upsert(character);
   }

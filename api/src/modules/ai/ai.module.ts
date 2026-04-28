@@ -7,6 +7,8 @@ import { PromptBuilderService } from './prompt-builder.service';
 import { ReplyLogicRulesService } from './reply-logic-rules.service';
 import { MomentGenerationContextService } from './moment-generation-context.service';
 import { ChatTurnAgentService } from './chat-turn-agent.service';
+import { EmotionalCouplingService } from './emotional-coupling.service';
+import { SocialLedgerUpdaterService } from './social-ledger-updater.service';
 import { SystemConfigModule } from '../config/config.module';
 import { WorldModule } from '../world/world.module';
 import { AiUsageLedgerEntity } from '../analytics/ai-usage-ledger.entity';
@@ -39,6 +41,8 @@ import { InferenceModule } from '../inference/inference.module';
     AiUsageLedgerService,
     MomentGenerationContextService,
     ChatTurnAgentService,
+    EmotionalCouplingService,
+    SocialLedgerUpdaterService,
   ],
   exports: [
     AiOrchestratorService,
@@ -48,6 +52,8 @@ import { InferenceModule } from '../inference/inference.module';
     AiUsageLedgerService,
     MomentGenerationContextService,
     ChatTurnAgentService,
+    EmotionalCouplingService,
+    SocialLedgerUpdaterService,
   ],
 })
 export class AiModule {}
