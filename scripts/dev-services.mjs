@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { openSync, existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -181,6 +182,44 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function isPortReachable(port, host = "127.0.0.1", timeoutMs = 800) {
+  return new Promise((resolve) => {
+    const socket = new net.Socket();
+    let settled = false;
+
+    const finish = (result) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      socket.destroy();
+      resolve(result);
+    };
+
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () => finish(true));
+    socket.once("timeout", () => finish(false));
+    socket.once("error", () => finish(false));
+    socket.connect(port, host);
+  });
+}
+
+async function waitForServiceReady(service, timeoutMs = 30000) {
+  if (!service.port) {
+    return true;
+  }
+
+  const startedAt = Date.now();
+  while (Date.now() - startedAt < timeoutMs) {
+    if (await isPortReachable(service.port)) {
+      return true;
+    }
+    await sleep(400);
+  }
+
+  return false;
+}
+
 function buildSpawnOptions(serviceName) {
   const service = services[serviceName];
   const logs = logPaths(serviceName);
@@ -232,6 +271,24 @@ async function startService(serviceName) {
     const logs = logPaths(serviceName);
     const errorOutput = existsSync(logs.err) ? readFileSync(logs.err, "utf8").trim() : "";
     throw new Error(`[${serviceName}] exited early.${errorOutput ? `\n${errorOutput}` : ""}`);
+  }
+
+  const ready = await waitForServiceReady(service);
+  if (!ready) {
+    const logs = logPaths(serviceName);
+    const output = existsSync(logs.out) ? readFileSync(logs.out, "utf8").trim() : "";
+    const errorOutput = existsSync(logs.err) ? readFileSync(logs.err, "utf8").trim() : "";
+    if (process.platform === "win32") {
+      spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+      });
+    }
+    throw new Error(
+      `[${serviceName}] did not become ready on port ${service.port} within ${Math.round(
+        30000 / 1000,
+      )}s.${output ? `\nstdout:\n${output}` : ""}${errorOutput ? `\nstderr:\n${errorOutput}` : ""}`,
+    );
   }
 
   saveState(serviceName, {
