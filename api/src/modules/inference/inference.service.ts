@@ -15,6 +15,11 @@ import { buildNativeAudioModelCandidates } from '../ai/native-audio-routing';
 import { CharacterEntity } from '../characters/character.entity';
 import { SystemConfigService } from '../config/config.service';
 import { decryptUserApiKey, encryptUserApiKey } from '../auth/api-key-crypto';
+import {
+  buildImageGenerationRequestBody,
+  isLikelyGrokCompatibleProvider,
+  resolveEffectiveImageGenerationConfig,
+} from './image-generation-config';
 import { InferenceModelCatalogEntryEntity } from './inference-model-catalog-entry.entity';
 import { InferenceProviderAccountEntity } from './inference-provider-account.entity';
 import { INFERENCE_MODEL_CATALOG_SEED } from './inference-catalog.seed';
@@ -39,10 +44,8 @@ const AUDIO_INPUT_DIAGNOSTIC_MESSAGES = {
     'INFERENCE_DIAGNOSTIC_AUDIO_INPUT_MISSING_PROVIDER_CONFIG',
   undeclaredCapability:
     'INFERENCE_DIAGNOSTIC_AUDIO_INPUT_UNDECLARED_CAPABILITY',
-  missingProbeTts:
-    'INFERENCE_DIAGNOSTIC_AUDIO_INPUT_MISSING_PROBE_TTS_CONFIG',
-  semanticProbeFailed:
-    'INFERENCE_DIAGNOSTIC_AUDIO_INPUT_SEMANTIC_PROBE_FAILED',
+  missingProbeTts: 'INFERENCE_DIAGNOSTIC_AUDIO_INPUT_MISSING_PROBE_TTS_CONFIG',
+  semanticProbeFailed: 'INFERENCE_DIAGNOSTIC_AUDIO_INPUT_SEMANTIC_PROBE_FAILED',
   success: 'INFERENCE_DIAGNOSTIC_AUDIO_INPUT_SUCCESS',
 } as const;
 
@@ -365,7 +368,9 @@ export class InferenceService implements OnModuleInit {
 
   private async seedModelCatalog() {
     const existingEntries = await this.modelCatalogRepo.find();
-    const existingById = new Map(existingEntries.map((entry) => [entry.id, entry]));
+    const existingById = new Map(
+      existingEntries.map((entry) => [entry.id, entry]),
+    );
     const nextEntries = INFERENCE_MODEL_CATALOG_SEED.map((seed) =>
       this.modelCatalogRepo.create({
         ...existingById.get(seed.id),
@@ -491,14 +496,16 @@ export class InferenceService implements OnModuleInit {
 
     return {
       name:
-        payload.name?.trim() || existing?.name?.trim() || this.getDefaultProviderName(),
+        payload.name?.trim() ||
+        existing?.name?.trim() ||
+        this.getDefaultProviderName(),
       providerKind: this.normalizeProviderKind(),
       endpoint: normalizeProviderEndpoint(rawEndpoint),
       defaultModelId,
       apiKeyEncrypted:
         payload.apiKey !== undefined
           ? this.encodeSecret(payload.apiKey)
-          : existing?.apiKeyEncrypted ?? null,
+          : (existing?.apiKeyEncrypted ?? null),
       mode:
         payload.mode === 'local-compatible'
           ? 'local-compatible'
@@ -516,52 +523,52 @@ export class InferenceService implements OnModuleInit {
           ? payload.transcriptionEndpoint.trim()
             ? normalizeProviderEndpoint(payload.transcriptionEndpoint)
             : null
-          : existing?.transcriptionEndpoint ?? null,
+          : (existing?.transcriptionEndpoint ?? null),
       transcriptionModel:
         payload.transcriptionModel !== undefined
           ? payload.transcriptionModel.trim() || null
-          : existing?.transcriptionModel ?? null,
+          : (existing?.transcriptionModel ?? null),
       transcriptionApiKeyEncrypted:
         payload.transcriptionApiKey !== undefined
           ? this.encodeSecret(payload.transcriptionApiKey)
-          : existing?.transcriptionApiKeyEncrypted ?? null,
+          : (existing?.transcriptionApiKeyEncrypted ?? null),
       ttsEndpoint:
         payload.ttsEndpoint !== undefined
           ? payload.ttsEndpoint.trim()
             ? normalizeProviderEndpoint(payload.ttsEndpoint)
             : null
-          : existing?.ttsEndpoint ?? null,
+          : (existing?.ttsEndpoint ?? null),
       ttsApiKeyEncrypted:
         payload.ttsApiKey !== undefined
           ? this.encodeSecret(payload.ttsApiKey)
-          : existing?.ttsApiKeyEncrypted ?? null,
+          : (existing?.ttsApiKeyEncrypted ?? null),
       ttsModel:
         payload.ttsModel !== undefined
           ? payload.ttsModel.trim() || null
-          : existing?.ttsModel ?? DEFAULT_TTS_MODEL,
+          : (existing?.ttsModel ?? DEFAULT_TTS_MODEL),
       ttsVoice:
         payload.ttsVoice !== undefined
           ? payload.ttsVoice.trim() || null
-          : existing?.ttsVoice ?? DEFAULT_TTS_VOICE,
+          : (existing?.ttsVoice ?? DEFAULT_TTS_VOICE),
       imageGenerationEndpoint:
         payload.imageGenerationEndpoint !== undefined
           ? payload.imageGenerationEndpoint.trim()
             ? normalizeProviderEndpoint(payload.imageGenerationEndpoint)
             : null
-          : existing?.imageGenerationEndpoint ?? null,
+          : (existing?.imageGenerationEndpoint ?? null),
       imageGenerationModel:
         payload.imageGenerationModel !== undefined
           ? payload.imageGenerationModel.trim() || null
-          : existing?.imageGenerationModel ?? null,
+          : (existing?.imageGenerationModel ?? null),
       imageGenerationApiKeyEncrypted:
         payload.imageGenerationApiKey !== undefined
           ? this.encodeSecret(payload.imageGenerationApiKey)
-          : existing?.imageGenerationApiKeyEncrypted ?? null,
+          : (existing?.imageGenerationApiKeyEncrypted ?? null),
       isEnabled: payload.isEnabled ?? existing?.isEnabled ?? true,
       notes:
         payload.notes !== undefined
           ? payload.notes?.trim() || null
-          : existing?.notes ?? null,
+          : (existing?.notes ?? null),
     };
   }
 
@@ -742,20 +749,22 @@ export class InferenceService implements OnModuleInit {
       this.config.get<string>('DEEPSEEK_API_KEY')?.trim() ||
       '';
     const transcriptionEndpoint =
-      (await this.systemConfig.getConfig('provider_transcription_endpoint'))?.trim() ||
-      '';
+      (
+        await this.systemConfig.getConfig('provider_transcription_endpoint')
+      )?.trim() || '';
     const transcriptionModel =
-      (await this.systemConfig.getConfig('provider_transcription_model'))?.trim() ||
-      '';
+      (
+        await this.systemConfig.getConfig('provider_transcription_model')
+      )?.trim() || '';
     const transcriptionApiKey =
-      (await this.systemConfig.getConfig('provider_transcription_api_key'))?.trim() ||
-      '';
+      (
+        await this.systemConfig.getConfig('provider_transcription_api_key')
+      )?.trim() || '';
     const ttsEndpoint =
       (await this.systemConfig.getConfig('provider_tts_endpoint'))?.trim() ||
       '';
     const ttsApiKey =
-      (await this.systemConfig.getConfig('provider_tts_api_key'))?.trim() ||
-      '';
+      (await this.systemConfig.getConfig('provider_tts_api_key'))?.trim() || '';
     const mode =
       (await this.systemConfig.getConfig('provider_mode'))?.trim() || 'cloud';
     const apiStyle =
@@ -768,17 +777,17 @@ export class InferenceService implements OnModuleInit {
       (await this.systemConfig.getConfig('provider_tts_voice'))?.trim() ||
       DEFAULT_TTS_VOICE;
     const imageGenerationEndpoint =
-      (await this.systemConfig.getConfig(
-        'provider_image_generation_endpoint',
-      ))?.trim() || '';
+      (
+        await this.systemConfig.getConfig('provider_image_generation_endpoint')
+      )?.trim() || '';
     const imageGenerationModel =
-      (await this.systemConfig.getConfig(
-        'provider_image_generation_model',
-      ))?.trim() || '';
+      (
+        await this.systemConfig.getConfig('provider_image_generation_model')
+      )?.trim() || '';
     const imageGenerationApiKey =
-      (await this.systemConfig.getConfig(
-        'provider_image_generation_api_key',
-      ))?.trim() || '';
+      (
+        await this.systemConfig.getConfig('provider_image_generation_api_key')
+      )?.trim() || '';
 
     const created = await this.providerRepo.save(
       this.providerRepo.create({
@@ -798,7 +807,9 @@ export class InferenceService implements OnModuleInit {
           : null,
         transcriptionModel: transcriptionModel || null,
         transcriptionApiKeyEncrypted: this.encodeSecret(transcriptionApiKey),
-        ttsEndpoint: ttsEndpoint ? normalizeProviderEndpoint(ttsEndpoint) : null,
+        ttsEndpoint: ttsEndpoint
+          ? normalizeProviderEndpoint(ttsEndpoint)
+          : null,
         ttsApiKeyEncrypted: this.encodeSecret(ttsApiKey),
         ttsModel,
         ttsVoice,
@@ -827,6 +838,8 @@ export class InferenceService implements OnModuleInit {
   async resolveCapabilityProfile(
     input: Pick<
       ResolvedInferenceProviderConfig,
+      | 'endpoint'
+      | 'apiKey'
       | 'model'
       | 'ttsEndpoint'
       | 'ttsApiKey'
@@ -849,9 +862,7 @@ export class InferenceService implements OnModuleInit {
     const supportsAudio =
       catalogEntry?.supportsAudio ?? this.inferAudioSupport(input.model);
     const supportsImageGeneration = Boolean(
-      input.imageGenerationEndpoint?.trim() &&
-        input.imageGenerationApiKey?.trim() &&
-        input.imageGenerationModel?.trim(),
+      resolveEffectiveImageGenerationConfig(input),
     );
 
     return {
@@ -865,13 +876,13 @@ export class InferenceService implements OnModuleInit {
       supportsStructuredDocumentInput: true,
       supportsSpeechSynthesis: Boolean(
         input.ttsEndpoint?.trim() &&
-          input.ttsApiKey?.trim() &&
-          input.ttsModel?.trim(),
+        input.ttsApiKey?.trim() &&
+        input.ttsModel?.trim(),
       ),
       supportsTranscription: Boolean(
         input.transcriptionEndpoint?.trim() &&
-          input.transcriptionApiKey?.trim() &&
-          input.transcriptionModel?.trim(),
+        input.transcriptionApiKey?.trim() &&
+        input.transcriptionModel?.trim(),
       ),
       supportsResponsesApi: input.apiStyle === 'openai-responses',
       requiresPublicAssetUrl: input.mode !== 'local-compatible',
@@ -916,7 +927,7 @@ export class InferenceService implements OnModuleInit {
             character.modelRoutingMode === 'character_override' &&
             Boolean(
               character.inferenceModelId?.trim() ||
-                character.inferenceProviderAccountId?.trim(),
+              character.inferenceProviderAccountId?.trim(),
             ),
         ).length,
         modelPersonaCharacters: characters.filter(
@@ -1037,9 +1048,10 @@ export class InferenceService implements OnModuleInit {
       payload.model?.trim() ||
       (await this.inferFallbackModelId());
     const endpoint = normalizeProviderEndpoint(payload.endpoint?.trim() || '');
-    const normalizedTranscriptionEndpoint = payload.transcriptionEndpoint?.trim()
-      ? normalizeProviderEndpoint(payload.transcriptionEndpoint)
-      : undefined;
+    const normalizedTranscriptionEndpoint =
+      payload.transcriptionEndpoint?.trim()
+        ? normalizeProviderEndpoint(payload.transcriptionEndpoint)
+        : undefined;
     const apiKey = payload.apiKey?.trim() || '';
     const transcriptionApiKey =
       payload.transcriptionApiKey?.trim() || apiKey || '';
@@ -1283,7 +1295,11 @@ export class InferenceService implements OnModuleInit {
         return await this.runTtsDiagnostic(provider, input, startedAt);
       }
 
-      return await this.runImageGenerationDiagnostic(provider, input, startedAt);
+      return await this.runImageGenerationDiagnostic(
+        provider,
+        input,
+        startedAt,
+      );
     } catch (error) {
       return this.buildDiagnosticResult(capability, provider, startedAt, {
         status: 'failed',
@@ -1634,7 +1650,9 @@ export class InferenceService implements OnModuleInit {
     const attempts: Array<Record<string, unknown>> = [];
     const expectedReply = normalizeAudioProbeReply(AUDIO_INPUT_PROBE_TEXT);
 
-    for (const candidateModel of buildNativeAudioModelCandidates(provider.model)) {
+    for (const candidateModel of buildNativeAudioModelCandidates(
+      provider.model,
+    )) {
       const candidateProvider = {
         ...provider,
         model: candidateModel,
@@ -1690,22 +1708,29 @@ export class InferenceService implements OnModuleInit {
           matched,
         });
         if (matched) {
-          return this.buildDiagnosticResult('audio_input', provider, startedAt, {
-            status: 'ok',
-            success: true,
-            real: true,
-            message: AUDIO_INPUT_DIAGNOSTIC_MESSAGES.success,
-            model: candidateModel,
-            metadata: {
-              format: 'mp3',
-              capabilitySource: candidateCapabilities.capabilitySource,
-              semanticVerified: true,
-              probeExpectedText: AUDIO_INPUT_PROBE_TEXT,
-              probeReplyText: replyText,
-              routedFromModel:
-                candidateModel === provider.model ? undefined : provider.model,
+          return this.buildDiagnosticResult(
+            'audio_input',
+            provider,
+            startedAt,
+            {
+              status: 'ok',
+              success: true,
+              real: true,
+              message: AUDIO_INPUT_DIAGNOSTIC_MESSAGES.success,
+              model: candidateModel,
+              metadata: {
+                format: 'mp3',
+                capabilitySource: candidateCapabilities.capabilitySource,
+                semanticVerified: true,
+                probeExpectedText: AUDIO_INPUT_PROBE_TEXT,
+                probeReplyText: replyText,
+                routedFromModel:
+                  candidateModel === provider.model
+                    ? undefined
+                    : provider.model,
+              },
             },
-          });
+          );
         }
       } catch (error) {
         attempts.push({
@@ -1824,11 +1849,9 @@ export class InferenceService implements OnModuleInit {
     input: InferenceDiagnosticInput,
     startedAt: number,
   ) {
-    if (
-      !provider.imageGenerationEndpoint?.trim() ||
-      !provider.imageGenerationApiKey?.trim() ||
-      !provider.imageGenerationModel?.trim()
-    ) {
+    const effectiveImageGeneration =
+      resolveEffectiveImageGenerationConfig(provider);
+    if (!effectiveImageGeneration) {
       return this.buildUnavailableDiagnosticResult(
         'image_generation',
         provider,
@@ -1838,32 +1861,28 @@ export class InferenceService implements OnModuleInit {
           hasEndpoint: Boolean(provider.imageGenerationEndpoint?.trim()),
           hasApiKey: Boolean(provider.imageGenerationApiKey?.trim()),
           hasModel: Boolean(provider.imageGenerationModel?.trim()),
+          grokCompatiblePrimaryRoute: isLikelyGrokCompatibleProvider(provider),
+          hasPrimaryEndpoint: Boolean(provider.endpoint?.trim()),
+          hasPrimaryApiKey: Boolean(provider.apiKey?.trim()),
         },
       );
     }
 
     const client = this.buildProviderClient({
-      endpoint: provider.imageGenerationEndpoint,
-      apiKey: provider.imageGenerationApiKey,
-      model: provider.imageGenerationModel,
+      endpoint: effectiveImageGeneration.endpoint,
+      apiKey: effectiveImageGeneration.apiKey,
+      model: effectiveImageGeneration.model,
     });
-    const model = provider.imageGenerationModel;
-    const body: OpenAI.Images.ImageGenerateParamsNonStreaming = {
+    const model = effectiveImageGeneration.model;
+    const body = buildImageGenerationRequestBody({
       model,
       prompt:
-        input.prompt?.trim() || 'A tiny diagnostic icon: a red circle on white background.',
-    };
+        input.prompt?.trim() ||
+        'A tiny diagnostic icon: a red circle on white background.',
+      size: '1024x1024',
+    });
     if (/^(gpt-image|chatgpt-image)/i.test(model)) {
-      body.output_format = 'png';
       body.quality = 'low';
-      body.size = '1024x1024';
-    } else if (/^dall-e-3/i.test(model)) {
-      body.quality = 'standard';
-      body.response_format = 'b64_json';
-      body.size = '1024x1024';
-    } else if (/^dall-e-2/i.test(model)) {
-      body.response_format = 'b64_json';
-      body.size = '1024x1024';
     }
 
     const response = await client.images.generate(body);
@@ -1877,11 +1896,12 @@ export class InferenceService implements OnModuleInit {
       success: true,
       real: true,
       message: '图片生成 provider 调用成功。',
-      endpoint: provider.imageGenerationEndpoint,
+      endpoint: effectiveImageGeneration.endpoint,
       model,
       metadata: {
         returned: image.b64_json ? 'b64_json' : 'url',
         revisedPrompt: image.revised_prompt ?? null,
+        configSource: effectiveImageGeneration.source,
       },
     });
   }
@@ -1905,8 +1925,9 @@ export class InferenceService implements OnModuleInit {
         )) ?? this.config.get<string>('DIGITAL_HUMAN_PROVIDER_CALLBACK_TOKEN')
       )?.trim() || '';
     const params =
-      (await this.systemConfig.getConfig('digital_human_provider_params'))?.trim() ||
-      '';
+      (
+        await this.systemConfig.getConfig('digital_human_provider_params')
+      )?.trim() || '';
     const isMock = mode === 'mock_iframe' || mode === 'mock_stage';
     const real = !isMock && Boolean(playerTemplate);
 
@@ -2092,8 +2113,7 @@ export class InferenceService implements OnModuleInit {
       endpoint: input.account.endpoint,
       model: input.modelId,
       apiKey,
-      transcriptionEndpoint:
-        input.account.transcriptionEndpoint?.trim() || '',
+      transcriptionEndpoint: input.account.transcriptionEndpoint?.trim() || '',
       transcriptionApiKey,
       transcriptionModel: input.account.transcriptionModel?.trim() || '',
       ttsEndpoint: input.account.ttsEndpoint?.trim() || '',
@@ -2115,7 +2135,9 @@ export class InferenceService implements OnModuleInit {
     } satisfies ResolvedInferenceProviderConfig;
   }
 
-  async resolveRuntimeProviderConfig(options?: { characterId?: string | null }) {
+  async resolveRuntimeProviderConfig(options?: {
+    characterId?: string | null;
+  }) {
     const defaultAccount = await this.getDefaultProviderAccountEntity();
     const route = await this.findCharacterRoute(
       options?.characterId,
@@ -2226,7 +2248,9 @@ export class InferenceService implements OnModuleInit {
       id: providerAccountId,
     });
     if (!providerAccount) {
-      throw new NotFoundException(`Provider account ${providerAccountId} not found.`);
+      throw new NotFoundException(
+        `Provider account ${providerAccountId} not found.`,
+      );
     }
 
     let installedCount = 0;
@@ -2333,8 +2357,7 @@ export class InferenceService implements OnModuleInit {
           inferenceProviderAccountId: providerAccount.id,
           inferenceModelId: entry.id,
           allowOwnerKeyOverride: false,
-          modelRoutingNotes:
-            '由模型角色批量安装器生成，默认锁定到对应模型。',
+          modelRoutingNotes: '由模型角色批量安装器生成，默认锁定到对应模型。',
         }),
       );
 
@@ -2370,7 +2393,9 @@ export class InferenceService implements OnModuleInit {
       id: providerAccountId,
     });
     if (!providerAccount) {
-      throw new NotFoundException(`Provider account ${providerAccountId} not found.`);
+      throw new NotFoundException(
+        `Provider account ${providerAccountId} not found.`,
+      );
     }
     if (!providerAccount.isEnabled) {
       throw new BadRequestException(

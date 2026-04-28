@@ -51,6 +51,11 @@ import {
   InferenceService,
   type ResolvedInferenceCapabilityProfile,
 } from '../inference/inference.service';
+import {
+  buildImageGenerationRequestBody,
+  isGrokImageGenerationModel,
+  resolveEffectiveImageGenerationConfig,
+} from '../inference/image-generation-config';
 
 const DEFAULT_TTS_VOICE = 'alloy';
 const MAX_INLINE_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -302,6 +307,8 @@ export class AiOrchestratorService {
     provider: ResolvedProviderConfig,
   ): Promise<ResolvedInferenceCapabilityProfile> {
     return this.inferenceService.resolveCapabilityProfile({
+      endpoint: provider.endpoint,
+      apiKey: provider.apiKey,
       model: provider.model,
       ttsEndpoint: provider.ttsEndpoint,
       ttsApiKey: provider.ttsApiKey,
@@ -758,7 +765,7 @@ export class AiOrchestratorService {
   }
 
   private resolveImageGenerationModel(provider: ResolvedProviderConfig) {
-    return provider.imageGenerationModel?.trim() || null;
+    return resolveEffectiveImageGenerationConfig(provider)?.model ?? null;
   }
 
   private getImageFileExtension(mimeType?: string | null) {
@@ -839,11 +846,7 @@ export class AiOrchestratorService {
           provider.transcriptionEndpoint?.trim(),
         );
       case 'image_generation':
-        return Boolean(
-          provider.imageGenerationEndpoint?.trim() &&
-          provider.imageGenerationApiKey?.trim() &&
-          this.resolveImageGenerationModel(provider),
-        );
+        return Boolean(resolveEffectiveImageGenerationConfig(provider));
       case 'tts':
         return Boolean(
           provider.ttsEndpoint?.trim() &&
@@ -868,13 +871,16 @@ export class AiOrchestratorService {
           provider.transcriptionApiKey,
           provider.transcriptionModel,
         ].join('|');
-      case 'image_generation':
+      case 'image_generation': {
+        const imageGenerationConfig =
+          resolveEffectiveImageGenerationConfig(provider);
         return [
           provider.mode,
-          provider.imageGenerationEndpoint,
-          provider.imageGenerationApiKey,
-          this.resolveImageGenerationModel(provider),
+          imageGenerationConfig?.endpoint ?? '',
+          imageGenerationConfig?.apiKey ?? '',
+          imageGenerationConfig?.model ?? '',
         ].join('|');
+      }
       case 'tts':
         return [
           provider.mode,
@@ -3242,32 +3248,23 @@ export class AiOrchestratorService {
         continue;
       }
 
+      const imageGenerationConfig =
+        resolveEffectiveImageGenerationConfig(provider);
+      if (!imageGenerationConfig) {
+        continue;
+      }
       attemptedProvider = true;
       const client = this.createProviderClientFromEndpoint({
-        endpoint: provider.imageGenerationEndpoint,
-        apiKey: provider.imageGenerationApiKey,
+        endpoint: imageGenerationConfig.endpoint,
+        apiKey: imageGenerationConfig.apiKey,
       });
       try {
-        const body: OpenAI.Images.ImageGenerateParamsNonStreaming = {
+        const body = buildImageGenerationRequestBody({
           model: imageModel,
           prompt,
-        };
-        const isGrokImageModel = /^grok-[\w.-]*image/i.test(imageModel);
-        if (isGrokImageModel) {
-          body.response_format = 'b64_json';
-          body.n = 1;
-        } else if (/^(gpt-image|chatgpt-image)/i.test(imageModel)) {
-          body.output_format = 'png';
-          body.quality = 'medium';
-          body.size = options.size ?? '1024x1024';
-        } else if (/^dall-e-3/i.test(imageModel)) {
-          body.quality = 'standard';
-          body.response_format = 'b64_json';
-          body.size = '1024x1024';
-        } else if (/^dall-e-2/i.test(imageModel)) {
-          body.response_format = 'b64_json';
-          body.size = '1024x1024';
-        }
+          size: options.size,
+        });
+        const isGrokImageModel = isGrokImageGenerationModel(imageModel);
 
         const response = await client.images.generate(body);
         const image = 'data' in response ? response.data?.[0] : undefined;
