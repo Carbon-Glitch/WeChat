@@ -5,6 +5,10 @@ import {
   splitBurstReplyTexts,
   splitReplyTextsForDelivery,
 } from './chat-orchestration';
+import {
+  buildTurnReplyGuidance,
+  createAssistantReplyModalitiesPlan,
+} from './assistant-reply-modalities';
 
 function createSequenceRng(values: number[]) {
   let index = 0;
@@ -121,6 +125,65 @@ describe('chat orchestration helpers', () => {
       '这张也太像手游卡面了吧。你是想让我吐槽它，',
       '还是想让我按这个感觉接着聊？',
     ]);
+  });
+
+  it('derives image reply delivery from semantics instead of text triggers', () => {
+    const plan = createAssistantReplyModalitiesPlan({
+      message: {
+        type: 'text',
+        text: '你自己看着办',
+      },
+      semantics: {
+        wantsVoiceReply: false,
+        wantsGeneratedImage: true,
+        generatedImagePrompt:
+          '一张冷淡日常感的下班自拍，城市夜色，克制真实，不要二次元',
+        attachmentIntent: 'none',
+        treatImageAsUserRepresentation: false,
+        socialMode: 'task',
+        preferredReplyDepth: 'normal',
+        confidence: 0.92,
+        rationale: 'user_wants_generated_image',
+      },
+      capabilities: {
+        supportsSpeechSynthesis: true,
+        supportsImageGeneration: true,
+      },
+    });
+
+    expect(plan.imagePrompt).toContain('冷淡日常感的下班自拍');
+    expect(plan.promptSections.join('\n')).toContain('<reply_image_mode>');
+  });
+
+  it('keeps casual image shares brief through semantic guidance', () => {
+    const guidance = buildTurnReplyGuidance({
+      attachment: {
+        kind: 'image',
+        fileName: 'share.png',
+        mimeType: 'image/png',
+        size: 1024,
+        url: '/share.png',
+      },
+      semantics: {
+        wantsVoiceReply: false,
+        wantsGeneratedImage: false,
+        attachmentIntent: 'casual_share',
+        treatImageAsUserRepresentation: false,
+        socialMode: 'social',
+        preferredReplyDepth: 'brief',
+        confidence: 0.88,
+        rationale: 'casual_image_share',
+      },
+    });
+
+    expect(guidance.replyFormatting).toEqual({
+      maxTextMessages: 2,
+      maxChunkLength: 22,
+    });
+    expect(guidance.promptSections.join('\n')).toContain('随手甩图');
+    expect(guidance.promptSections.join('\n')).toContain(
+      '不要默认把图中人物当成用户本人',
+    );
   });
 
   it('produces semantic sticker and image plans instead of immediate booleans', () => {

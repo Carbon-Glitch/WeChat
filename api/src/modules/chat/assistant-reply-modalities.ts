@@ -1,3 +1,4 @@
+import type { ChatTurnSemantics } from '../ai/ai.types';
 import type { MessageAttachment } from './chat.types';
 
 export type AssistantReplyTargetMessage = {
@@ -20,6 +21,19 @@ export type AssistantReplyModalitiesPlan = {
   promptSections: string[];
 };
 
+export type AssistantReplyGuidance = {
+  promptSections: string[];
+  replyFormatting?: {
+    maxTextMessages?: number;
+    maxChunkLength?: number;
+  };
+};
+
+type AssistantReplyCapabilityProfile = {
+  supportsSpeechSynthesis?: boolean;
+  supportsImageGeneration?: boolean;
+};
+
 const CHAT_REPLY_PREFIX_PATTERN = /^\[\[chat_reply:[^\]]+\]\]\n?/;
 const INLINE_MENTION_PATTERN = /(^|\s)@[\p{L}\p{N}_-]{1,40}/gu;
 const TERMINAL_PUNCTUATION_PATTERN = /[。！？!?]$/u;
@@ -38,41 +52,148 @@ export function shouldCreateVoiceReplyFromAttachment(
   );
 }
 
-export function shouldCreateVoiceReplyFromText(text: string) {
-  return /语音回复|语音回答|发语音|用语音|说给我听|念给我听|读给我听|播报给我听/i.test(
-    text.trim(),
-  );
+export function createAssistantReplyModalitiesPlan(input: {
+  message: AssistantReplyTargetMessage;
+  semantics: ChatTurnSemantics;
+  capabilities: AssistantReplyCapabilityProfile;
+}): AssistantReplyModalitiesPlan {
+  const includeVoice =
+    (input.semantics.wantsVoiceReply ||
+      shouldCreateVoiceReplyFromAttachment(input.message)) &&
+    input.capabilities.supportsSpeechSynthesis === true;
+  const imagePrompt =
+    input.semantics.wantsGeneratedImage &&
+    input.capabilities.supportsImageGeneration === true
+      ? input.semantics.generatedImagePrompt?.trim() || undefined
+      : undefined;
+
+  const plan: AssistantReplyModalitiesPlan = {
+    includeVoice,
+    imagePrompt,
+    promptSections: [],
+  };
+  plan.promptSections = buildReplyModalityPromptSections(plan);
+  return plan;
 }
 
-export function extractRequestedImagePrompt(
-  message: AssistantReplyTargetMessage,
-) {
-  if (message.type !== 'text' || message.attachment) {
-    return null;
-  }
+export function buildTurnReplyGuidance(input: {
+  attachment?: MessageAttachment;
+  semantics: ChatTurnSemantics;
+}): AssistantReplyGuidance {
+  const promptSections: string[] = [];
+  const replyFormatting = resolveReplyFormatting(input);
 
-  const rawText = message.text.trim().replace(/[。！？!?]+$/g, '');
-  if (rawText.length < 4) {
-    return null;
-  }
-
-  const wantsImage =
-    /(画|生成|做|来|发|出|整).{0,12}(图|图片|插画|配图|头像|壁纸|海报|封面|表情包)/i.test(
-      rawText,
-    ) ||
-    /(图|图片|插画|配图|头像|壁纸|海报|封面|表情包).{0,12}(画|生成|做|来|发|出|整)/i.test(
-      rawText,
+  if (
+    input.semantics.socialMode === 'social' &&
+    input.semantics.preferredReplyDepth === 'brief'
+  ) {
+    promptSections.push(
+      [
+        '<turn_semantics_reply_rules>',
+        '这轮更像微信里的轻接话、接梗、甩一句、顺手分享或情绪接球。',
+        '优先像真实聊天气泡一样短、轻、自然，不要自动展开成长篇说明文。',
+        '除非用户明确在要分析、判断或执行结果，否则先按社交回复理解。',
+        '</turn_semantics_reply_rules>',
+      ].join('\n'),
     );
-  if (!wantsImage) {
-    return null;
   }
 
-  const prompt = rawText
-    .replace(/^(请|麻烦)?\s*(帮我|给我)?\s*/i, '')
-    .replace(/^(画|生成|做|来|发|出|整)(一张|张|个|幅)?/i, '')
-    .trim();
+  if (!input.attachment || input.attachment.kind !== 'image') {
+    return {
+      promptSections,
+      replyFormatting,
+    };
+  }
 
-  return (prompt || rawText).slice(0, 320);
+  const treatAsUser = input.semantics.treatImageAsUserRepresentation;
+  const sharedRules = [
+    '用户这轮发来的是图片消息。',
+    '优先直接看图本身，不要机械复述文件名、尺寸、分辨率或“我收到一张图”。',
+    treatAsUser
+      ? '用户已经明确把图和自己绑定，可以按“这是用户本人/自拍/本人参考图”来接，但依然要像聊天，不要像审图报告。'
+      : '除非用户明确把图和自己绑定，否则不要默认把图中人物当成用户本人。',
+  ];
+
+  if (input.semantics.attachmentIntent === 'casual_share') {
+    promptSections.push(
+      [
+        '<image_attachment_reply_rules>',
+        ...sharedRules,
+        '这轮更像随手甩图、试探你反应、等你接梗，先回最显眼的感觉或顺手接一句。',
+        '不要写成长篇审图报告。最多点 0 到 1 个最显眼的感觉，然后轻轻接一句或反问一句。',
+        '</image_attachment_reply_rules>',
+      ].join('\n'),
+    );
+    return {
+      promptSections,
+      replyFormatting: {
+        maxTextMessages: Math.min(replyFormatting?.maxTextMessages ?? 2, 2),
+        maxChunkLength: Math.min(replyFormatting?.maxChunkLength ?? 22, 22),
+      },
+    };
+  }
+
+  if (
+    input.semantics.attachmentIntent === 'style_reference' ||
+    input.semantics.attachmentIntent === 'generation_reference'
+  ) {
+    promptSections.push(
+      [
+        '<image_attachment_reply_rules>',
+        ...sharedRules,
+        '这轮里的图片更像风格参考、梗图参考或出图参考，不是身份判断题。',
+        '优先接住风格、氛围、想要的感觉，不要把讨论重心放在“这是不是用户本人”。',
+        '</image_attachment_reply_rules>',
+      ].join('\n'),
+    );
+    return {
+      promptSections,
+      replyFormatting,
+    };
+  }
+
+  if (input.semantics.attachmentIntent === 'selfie_feedback') {
+    promptSections.push(
+      [
+        '<image_attachment_reply_rules>',
+        ...sharedRules,
+        '这轮更像用户在问自己/自拍/像不像本人/给不给评价。',
+        '可以回应整体感觉、气质、像不像、合不合适，但保持聊天口吻，别变成逐项审美点评表。',
+        '</image_attachment_reply_rules>',
+      ].join('\n'),
+    );
+    return {
+      promptSections,
+      replyFormatting,
+    };
+  }
+
+  if (input.semantics.attachmentIntent === 'explicit_analysis') {
+    promptSections.push(
+      [
+        '<image_attachment_reply_rules>',
+        ...sharedRules,
+        '用户确实在让你看图、判断、描述或分析，但还是要保持聊天口吻，不要像机器视觉报告。',
+        '</image_attachment_reply_rules>',
+      ].join('\n'),
+    );
+    return {
+      promptSections,
+      replyFormatting,
+    };
+  }
+
+  promptSections.push(
+    [
+      '<image_attachment_reply_rules>',
+      ...sharedRules,
+      '</image_attachment_reply_rules>',
+    ].join('\n'),
+  );
+  return {
+    promptSections,
+    replyFormatting,
+  };
 }
 
 export function buildReplyModalityPromptSections(
@@ -200,12 +321,44 @@ function ensureReplySentence(text: string) {
     return '';
   }
 
-  return TERMINAL_PUNCTUATION_PATTERN.test(trimmed)
-    ? trimmed
-    : `${trimmed}。`;
+  return TERMINAL_PUNCTUATION_PATTERN.test(trimmed) ? trimmed : `${trimmed}。`;
 }
 
 export function buildAssistantSpeechInstructions(characterName: string) {
   const normalizedName = characterName.trim() || '助手';
   return `请用自然、温和、清晰的口语表达，以 ${normalizedName} 的身份朗读，不要加入舞台说明。`;
+}
+
+function resolveReplyFormatting(input: {
+  attachment?: MessageAttachment;
+  semantics: ChatTurnSemantics;
+}): AssistantReplyGuidance['replyFormatting'] {
+  if (
+    input.semantics.socialMode === 'task' &&
+    input.semantics.preferredReplyDepth === 'detailed'
+  ) {
+    return undefined;
+  }
+
+  if (
+    input.semantics.socialMode === 'social' &&
+    input.semantics.preferredReplyDepth === 'brief'
+  ) {
+    return {
+      maxTextMessages: input.attachment?.kind === 'image' ? 2 : 3,
+      maxChunkLength: input.attachment?.kind === 'image' ? 24 : 28,
+    };
+  }
+
+  if (
+    input.semantics.socialMode === 'mixed' &&
+    input.semantics.preferredReplyDepth === 'brief'
+  ) {
+    return {
+      maxTextMessages: 2,
+      maxChunkLength: 30,
+    };
+  }
+
+  return undefined;
 }

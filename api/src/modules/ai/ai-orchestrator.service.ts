@@ -17,6 +17,7 @@ import {
   AiUsageBillingSource,
   AiUsageContext,
   AiUsageMetrics,
+  ChatTurnSemantics,
   GenerateReplyOptions,
   GenerateReplyResult,
   GenerateMomentOptions,
@@ -2590,6 +2591,92 @@ export class AiOrchestratorService {
     }
   }
 
+  async analyzeChatTurnSemantics(input: {
+    characterId?: string | null;
+    messageType: string;
+    text: string;
+    attachmentKind?: string;
+    usageContext?: AiUsageContext;
+  }): Promise<ChatTurnSemantics> {
+    const fallback = this.buildFallbackChatTurnSemantics(input);
+    const resolvedUsageContext: AiUsageContext = {
+      surface: input.usageContext?.surface ?? 'app',
+      scene: input.usageContext?.scene ?? 'chat_turn_semantics',
+      scopeType: input.usageContext?.scopeType ?? 'conversation',
+      scopeId: input.usageContext?.scopeId,
+      scopeLabel: input.usageContext?.scopeLabel,
+      ownerId: input.usageContext?.ownerId,
+      characterId:
+        input.usageContext?.characterId ?? input.characterId ?? undefined,
+      characterName: input.usageContext?.characterName,
+      conversationId: input.usageContext?.conversationId,
+      groupId: input.usageContext?.groupId,
+    };
+
+    const prompt = [
+      '你是一个聊天轮次语义分类器，只判断“这条消息想让对方怎么回”，不要代替对方生成回复。',
+      '输出严格 JSON，不要输出任何解释。',
+      '字段约束：',
+      '- wantsVoiceReply: 用户是否希望这轮回复以语音/播报方式交付。',
+      '- wantsGeneratedImage: 用户是否希望这轮直接出图/发图/做图。',
+      '- generatedImagePrompt: 只有 wantsGeneratedImage=true 时填写，保留用户真正想要的主体、风格和用途，简洁自然，最多 320 字。',
+      '- attachmentIntent: none | casual_share | explicit_analysis | selfie_feedback | style_reference | generation_reference。',
+      '- treatImageAsUserRepresentation: 只有用户明确把图片和自己绑定时才为 true。',
+      '- socialMode: social | task | mixed。',
+      '- preferredReplyDepth: brief | normal | detailed。',
+      '- confidence: 0 到 1。',
+      '- rationale: 一句很短的中文理由。',
+      '判定原则：',
+      '- 有图片附件但没有明确任务时，优先视为 casual_share，而不是分析请求。',
+      '- 只有用户明确说“这是我/像不像我/评价我/自拍/本人”之类，才把图片和用户本人绑定。',
+      '- 图片被拿来做风格参考、梗图参考、照着生成，判成 style_reference 或 generation_reference。',
+      '- 只有用户明确想让你看图、描述、判断、分析时，才判 explicit_analysis。',
+      '- 提到语音、图片这些词不代表一定要触发；要按整句语义判断真实意图。',
+      '- 真实微信聊天里，随手甩图、甩一句、接梗、试探反应，通常应是 social + brief。',
+      '',
+      '当前消息：',
+      JSON.stringify(
+        {
+          messageType: input.messageType,
+          text: input.text.trim(),
+          attachmentKind: input.attachmentKind ?? null,
+        },
+        null,
+        2,
+      ),
+    ].join('\n');
+
+    try {
+      const response = await this.requestChatTaskWithFallback({
+        usageContext: resolvedUsageContext,
+        characterId: input.characterId ?? resolvedUsageContext.characterId,
+        label: 'chat turn semantics',
+        request: (client, provider) =>
+          client.chat.completions.create({
+            model: provider.model,
+            messages: [{ role: 'user', content: prompt }],
+            max_tokens: 260,
+            temperature: 0.1,
+            response_format: { type: 'json_object' },
+          }),
+      });
+
+      const raw = response.choices[0]?.message?.content ?? '{}';
+      return this.normalizeChatTurnSemantics({
+        raw: JSON.parse(raw) as Record<string, unknown>,
+        fallback,
+        attachmentKind: input.attachmentKind,
+      });
+    } catch (error) {
+      this.logger.warn('chat turn semantics fallback engaged', {
+        characterId: input.characterId ?? null,
+        scene: resolvedUsageContext.scene,
+        errorMessage: this.extractErrorMessage(error),
+      });
+      return fallback;
+    }
+  }
+
   async compressMemory(
     history: ChatMessage[],
     profile: PersonalityProfile,
@@ -2732,6 +2819,172 @@ export class AiOrchestratorService {
     } catch {
       return { needsGroupChat: false, reason: '', requiredDomains: [] };
     }
+  }
+
+  private normalizeChatTurnSemantics(input: {
+    raw: Record<string, unknown>;
+    fallback: ChatTurnSemantics;
+    attachmentKind?: string;
+  }): ChatTurnSemantics {
+    const allowedAttachmentIntents = new Set<
+      ChatTurnSemantics['attachmentIntent']
+    >([
+      'none',
+      'casual_share',
+      'explicit_analysis',
+      'selfie_feedback',
+      'style_reference',
+      'generation_reference',
+    ]);
+    const allowedSocialModes = new Set<ChatTurnSemantics['socialMode']>([
+      'social',
+      'task',
+      'mixed',
+    ]);
+    const allowedReplyDepths = new Set<
+      ChatTurnSemantics['preferredReplyDepth']
+    >(['brief', 'normal', 'detailed']);
+    const wantsGeneratedImage =
+      typeof input.raw.wantsGeneratedImage === 'boolean'
+        ? input.raw.wantsGeneratedImage
+        : input.fallback.wantsGeneratedImage;
+    const rawGeneratedImagePrompt =
+      typeof input.raw.generatedImagePrompt === 'string'
+        ? input.raw.generatedImagePrompt
+        : '';
+    const generatedImagePrompt = wantsGeneratedImage
+      ? (
+          sanitizeAiText(rawGeneratedImagePrompt).trim() ||
+          input.fallback.generatedImagePrompt ||
+          undefined
+        )?.slice(0, 320)
+      : undefined;
+    const attachmentIntent = allowedAttachmentIntents.has(
+      input.raw.attachmentIntent as ChatTurnSemantics['attachmentIntent'],
+    )
+      ? (input.raw.attachmentIntent as ChatTurnSemantics['attachmentIntent'])
+      : input.fallback.attachmentIntent;
+    const normalizedAttachmentIntent =
+      input.attachmentKind === 'image' ? attachmentIntent : 'none';
+    const socialMode = allowedSocialModes.has(
+      input.raw.socialMode as ChatTurnSemantics['socialMode'],
+    )
+      ? (input.raw.socialMode as ChatTurnSemantics['socialMode'])
+      : input.fallback.socialMode;
+    const preferredReplyDepth = allowedReplyDepths.has(
+      input.raw.preferredReplyDepth as ChatTurnSemantics['preferredReplyDepth'],
+    )
+      ? (input.raw
+          .preferredReplyDepth as ChatTurnSemantics['preferredReplyDepth'])
+      : input.fallback.preferredReplyDepth;
+    const rawConfidence = Number(input.raw.confidence);
+    const confidence = Number.isFinite(rawConfidence)
+      ? Math.min(1, Math.max(0, rawConfidence))
+      : input.fallback.confidence;
+    const rawRationale =
+      typeof input.raw.rationale === 'string' ? input.raw.rationale : '';
+
+    return {
+      wantsVoiceReply:
+        typeof input.raw.wantsVoiceReply === 'boolean'
+          ? input.raw.wantsVoiceReply
+          : input.fallback.wantsVoiceReply,
+      wantsGeneratedImage,
+      generatedImagePrompt,
+      attachmentIntent: normalizedAttachmentIntent,
+      treatImageAsUserRepresentation:
+        input.attachmentKind === 'image'
+          ? typeof input.raw.treatImageAsUserRepresentation === 'boolean'
+            ? input.raw.treatImageAsUserRepresentation
+            : input.fallback.treatImageAsUserRepresentation
+          : false,
+      socialMode,
+      preferredReplyDepth,
+      confidence,
+      rationale: (
+        sanitizeAiText(rawRationale).trim() ||
+        input.fallback.rationale ||
+        ''
+      ).slice(0, 160),
+    };
+  }
+
+  private buildFallbackChatTurnSemantics(input: {
+    messageType: string;
+    text: string;
+    attachmentKind?: string;
+  }): ChatTurnSemantics {
+    // Fallback only when semantic classification is unavailable.
+    const normalizedText = input.text.trim();
+    const hasImageAttachment = input.attachmentKind === 'image';
+    const wantsVoiceReply =
+      /语音回复|语音回答|发语音|用语音|说给我听|念给我听|读给我听|播报给我听/i.test(
+        normalizedText,
+      ) || input.messageType === 'voice';
+    const wantsGeneratedImage =
+      /(?:画|生成|做|来|发|出|整).{0,12}(?:图|图片|插画|配图|头像|壁纸|海报|封面|表情包)|(?:图|图片|插画|配图|头像|壁纸|海报|封面|表情包).{0,12}(?:画|生成|做|来|发|出|整)/i.test(
+        normalizedText,
+      );
+    const treatImageAsUserRepresentation =
+      hasImageAttachment &&
+      /这是我|我本人|自拍|我的照片|我长这样|像我吗/u.test(normalizedText);
+    const explicitAnalysis =
+      hasImageAttachment &&
+      /[?？]|像不像|这是|什么|评价|分析|描述|看|帮我|给我|是不是|认得|谁|哪种/u.test(
+        normalizedText,
+      );
+    const generationReference =
+      hasImageAttachment &&
+      /按这个|照这个|参考这个|这个风格|这种风格|这个感觉|照着来|按它来|同款/u.test(
+        normalizedText,
+      );
+    const attachmentIntent: ChatTurnSemantics['attachmentIntent'] =
+      !hasImageAttachment
+        ? 'none'
+        : treatImageAsUserRepresentation
+          ? 'selfie_feedback'
+          : wantsGeneratedImage || generationReference
+            ? 'generation_reference'
+            : explicitAnalysis
+              ? 'explicit_analysis'
+              : 'casual_share';
+    const preferredReplyDepth: ChatTurnSemantics['preferredReplyDepth'] =
+      attachmentIntent === 'casual_share' ? 'brief' : 'normal';
+    const socialMode: ChatTurnSemantics['socialMode'] =
+      attachmentIntent === 'casual_share'
+        ? 'social'
+        : wantsGeneratedImage
+          ? 'task'
+          : attachmentIntent === 'explicit_analysis' ||
+              attachmentIntent === 'selfie_feedback'
+            ? 'mixed'
+            : normalizedText.length <= 18
+              ? 'social'
+              : 'mixed';
+
+    return {
+      wantsVoiceReply,
+      wantsGeneratedImage,
+      generatedImagePrompt: wantsGeneratedImage
+        ? this.buildFallbackGeneratedImagePrompt(normalizedText)
+        : undefined,
+      attachmentIntent,
+      treatImageAsUserRepresentation,
+      socialMode,
+      preferredReplyDepth,
+      confidence: 0.24,
+      rationale: 'fallback_heuristic',
+    };
+  }
+
+  private buildFallbackGeneratedImagePrompt(text: string) {
+    const rawText = text.trim().replace(/[。！？!?]+$/g, '');
+    const prompt = rawText
+      .replace(/^(请|麻烦)?\s*(帮我|给我)?\s*/i, '')
+      .replace(/^(画|生成|做|来|发|出|整)(一张|张|个|幅)?/i, '')
+      .trim();
+
+    return sanitizeAiText(prompt || rawText).slice(0, 320);
   }
 
   private toSpeechTranscriptionException(error: unknown) {

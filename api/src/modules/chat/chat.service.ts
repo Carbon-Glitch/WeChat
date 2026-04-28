@@ -20,6 +20,7 @@ import {
   AiMessagePart,
   ChatBehaviorMode,
   ChatMessage,
+  ChatTurnSemantics,
   GenerateReplyResult,
 } from '../ai/ai.types';
 import {
@@ -80,11 +81,10 @@ import {
 } from './chat-attachment-file.utils';
 import {
   buildAssistantSpeechInstructions,
-  buildReplyModalityPromptSections,
-  extractRequestedImagePrompt,
+  buildTurnReplyGuidance,
+  createAssistantReplyModalitiesPlan,
   resolveAssistantReplyText,
   shouldCreateVoiceReplyFromAttachment,
-  shouldCreateVoiceReplyFromText,
   type AssistantReplyModalitiesPlan,
   type AssistantReplyTargetMessage,
 } from './assistant-reply-modalities';
@@ -178,14 +178,6 @@ type DelegatedReplySource =
   | 'self_agent'
   | 'action_runtime'
   | 'reminder_runtime';
-
-type AttachmentReplyGuidance = {
-  promptSections: string[];
-  replyFormatting?: {
-    maxTextMessages?: number;
-    maxChunkLength?: number;
-  };
-};
 
 type ConversationMessageListQuery = {
   limit?: number;
@@ -1016,6 +1008,23 @@ export class ChatService {
             sourceMessageId: userMsgEntity.id,
           })
         : { handled: false };
+    const turnSemantics = await this.ai.analyzeChatTurnSemantics({
+      characterId: charId,
+      messageType: resolvedInput.type,
+      text: resolvedInput.text,
+      attachmentKind: resolvedInput.attachment?.kind,
+      usageContext: {
+        surface: 'app',
+        scene: 'chat_turn_semantics',
+        scopeType: 'conversation',
+        scopeId: convId,
+        scopeLabel: entity.title,
+        ownerId: owner.id,
+        characterId: charId,
+        characterName: profile.name,
+        conversationId: convId,
+      },
+    });
     const replyModalities = await this.planAssistantReplyModalities({
       characterId: charId,
       message: {
@@ -1023,14 +1032,15 @@ export class ChatService {
         text: resolvedInput.text,
         attachment: resolvedInput.attachment,
       },
+      turnSemantics,
     });
-    const attachmentReplyGuidance = this.buildAttachmentReplyGuidance({
+    const turnReplyGuidance = buildTurnReplyGuidance({
       attachment: resolvedInput.attachment,
-      text: resolvedInput.text,
+      semantics: turnSemantics,
     });
     const extraSystemPromptSections = [
       ...replyModalities.promptSections,
-      ...attachmentReplyGuidance.promptSections,
+      ...turnReplyGuidance.promptSections,
     ];
     let selfAgentWorkspaceSections: string[] = [];
     if (
@@ -1206,7 +1216,7 @@ export class ChatService {
         modalities: replyModalities,
         supplementalSticker,
         ambientImagePrompt,
-        replyFormatting: attachmentReplyGuidance.replyFormatting,
+        replyFormatting: turnReplyGuidance.replyFormatting,
       });
       const savedAiEntities = await this.msgRepo.save(
         assistantReply.drafts.map((draft) => this.msgRepo.create(draft)),
@@ -1449,60 +1459,6 @@ export class ChatService {
     ].join('\n');
   }
 
-  private buildAttachmentReplyGuidance(input: {
-    attachment?: MessageAttachment;
-    text: string;
-  }): AttachmentReplyGuidance {
-    if (!input.attachment || input.attachment.kind !== 'image') {
-      return { promptSections: [] };
-    }
-
-    const normalizedText = input.text.trim();
-    const looksLikeExplicitImageAsk =
-      /[?？]|像不像|这是|什么|评价|分析|描述|看|帮我|给我|是不是|认得|谁|哪种|按这个|照这个|生成|画成/u.test(
-        normalizedText,
-      );
-    const explicitlyIdentifiesSelf =
-      /这是我|我本人|自拍|我的照片|我长这样|像我吗/u.test(normalizedText);
-    const ambiguousImageShare =
-      !normalizedText ||
-      (!looksLikeExplicitImageAsk &&
-        !explicitlyIdentifiesSelf &&
-        normalizedText.length <= 18);
-
-    if (ambiguousImageShare) {
-      return {
-        promptSections: [
-          [
-            '<image_attachment_reply_rules>',
-            '用户这轮发来的是图片消息，而且没有给出明确任务，更像是随手甩图、试探你反应或等你接梗。',
-            '优先直接看图本身，不要机械复述文件名、尺寸、分辨率或“我收到一张图”。',
-            '除非用户明确说“这是我”“像不像我”“评价我长相/自拍”，否则不要默认把图中人物当成用户本人。',
-            '不要写成长篇审图报告。最多只点 0 到 1 个最显眼的感觉，然后像真实微信聊天一样轻轻接一句或反问一句。',
-            '整体尽量短，像聊天气泡，不像分析文。',
-            '</image_attachment_reply_rules>',
-          ].join('\n'),
-        ],
-        replyFormatting: {
-          maxTextMessages: 2,
-          maxChunkLength: 22,
-        },
-      };
-    }
-
-    return {
-      promptSections: [
-        [
-          '<image_attachment_reply_rules>',
-          '用户这轮发来的是图片消息。',
-          '优先直接看图本身，不要机械复述文件名、尺寸、分辨率或“我收到一张图”。',
-          '除非用户明确说“这是我”“像不像我”“评价我长相/自拍”，否则不要默认把图中人物当成用户本人。',
-          '</image_attachment_reply_rules>',
-        ].join('\n'),
-      ],
-    };
-  }
-
   private buildImageAttachmentPromptText(caption?: string) {
     return caption
       ? `我发了一张图片，补充说明：${caption}`
@@ -1512,12 +1468,14 @@ export class ChatService {
   private async planAssistantReplyModalities(input: {
     characterId: string;
     message: AssistantReplyTargetMessage;
+    turnSemantics: ChatTurnSemantics;
   }): Promise<AssistantReplyModalitiesPlan> {
-    const wantsVoice =
-      shouldCreateVoiceReplyFromAttachment(input.message) ||
-      shouldCreateVoiceReplyFromText(input.message.text);
-    const requestedImagePrompt = extractRequestedImagePrompt(input.message);
-    if (!wantsVoice && !requestedImagePrompt) {
+    const wantsAttachmentVoice = shouldCreateVoiceReplyFromAttachment(
+      input.message,
+    );
+    const wantsSemanticVoice = input.turnSemantics.wantsVoiceReply;
+    const wantsSemanticImage = input.turnSemantics.wantsGeneratedImage;
+    if (!wantsAttachmentVoice && !wantsSemanticVoice && !wantsSemanticImage) {
       return {
         includeVoice: false,
         promptSections: [],
@@ -1527,16 +1485,11 @@ export class ChatService {
     const capabilities = await this.ai.resolveRuntimeCapabilityProfile({
       characterId: input.characterId,
     });
-    const plan: AssistantReplyModalitiesPlan = {
-      includeVoice: wantsVoice && capabilities.supportsSpeechSynthesis,
-      imagePrompt:
-        requestedImagePrompt && capabilities.supportsImageGeneration
-          ? requestedImagePrompt
-          : undefined,
-      promptSections: [],
-    };
-    plan.promptSections = buildReplyModalityPromptSections(plan);
-    return plan;
+    return createAssistantReplyModalitiesPlan({
+      message: input.message,
+      semantics: input.turnSemantics,
+      capabilities,
+    });
   }
 
   private async createAssistantReplyMessages(input: {

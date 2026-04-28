@@ -1,12 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { sanitizeAiText } from '../ai/ai-text-sanitizer';
 import { AiOrchestratorService } from '../ai/ai-orchestrator.service';
-import { type ChatMessage } from '../ai/ai.types';
+import { type ChatMessage, type ChatTurnSemantics } from '../ai/ai.types';
 import {
-  buildReplyModalityPromptSections,
-  extractRequestedImagePrompt,
+  createAssistantReplyModalitiesPlan,
   resolveAssistantReplyText,
-  shouldCreateVoiceReplyFromText,
   type AssistantReplyModalitiesPlan,
 } from './assistant-reply-modalities';
 import {
@@ -41,10 +39,30 @@ export class GroupReplyOrchestratorService {
       allowMultiModal,
     } = input;
     const rollingHistory = [...conversationHistory];
+    const turnSemantics = allowMultiModal
+      ? await this.ai.analyzeChatTurnSemantics({
+          characterId: actor.character.id,
+          messageType: 'text',
+          text: baseUserPrompt,
+          usageContext: {
+            surface: 'app',
+            scene: 'group_turn_semantics',
+            scopeType: 'group',
+            scopeId: groupId,
+            scopeLabel: groupName || groupId,
+            characterId: actor.character.id,
+            characterName: actor.character.name,
+            groupId,
+          },
+        })
+      : undefined;
     const replyModalities = allowMultiModal
       ? await this.planAssistantReplyModalities({
           characterId: actor.character.id,
           promptText: baseUserPrompt,
+          turnSemantics:
+            turnSemantics ??
+            this.buildDefaultTurnSemanticsForGroupPrompt(baseUserPrompt),
         })
       : {
           includeVoice: false,
@@ -183,13 +201,12 @@ export class GroupReplyOrchestratorService {
   private async planAssistantReplyModalities(input: {
     characterId: string;
     promptText: string;
+    turnSemantics: ChatTurnSemantics;
   }): Promise<AssistantReplyModalitiesPlan> {
-    const wantsVoice = shouldCreateVoiceReplyFromText(input.promptText);
-    const requestedImagePrompt = extractRequestedImagePrompt({
-      type: 'text',
-      text: input.promptText,
-    });
-    if (!wantsVoice && !requestedImagePrompt) {
+    if (
+      !input.turnSemantics.wantsVoiceReply &&
+      !input.turnSemantics.wantsGeneratedImage
+    ) {
       return {
         includeVoice: false,
         promptSections: [],
@@ -199,16 +216,14 @@ export class GroupReplyOrchestratorService {
     const capabilities = await this.ai.resolveRuntimeCapabilityProfile({
       characterId: input.characterId,
     });
-    const plan: AssistantReplyModalitiesPlan = {
-      includeVoice: wantsVoice && capabilities.supportsSpeechSynthesis,
-      imagePrompt:
-        requestedImagePrompt && capabilities.supportsImageGeneration
-          ? requestedImagePrompt
-          : undefined,
-      promptSections: [],
-    };
-    plan.promptSections = buildReplyModalityPromptSections(plan);
-    return plan;
+    return createAssistantReplyModalitiesPlan({
+      message: {
+        type: 'text',
+        text: input.promptText,
+      },
+      semantics: input.turnSemantics,
+      capabilities,
+    });
   }
 
   private buildTurnUserPrompt(
@@ -248,5 +263,20 @@ export class GroupReplyOrchestratorService {
     return new Promise<void>((resolve) => {
       setTimeout(resolve, Math.max(0, Math.round(durationMs)));
     });
+  }
+
+  private buildDefaultTurnSemanticsForGroupPrompt(
+    promptText: string,
+  ): ChatTurnSemantics {
+    return {
+      wantsVoiceReply: false,
+      wantsGeneratedImage: false,
+      attachmentIntent: 'none',
+      treatImageAsUserRepresentation: false,
+      socialMode: promptText.trim().length <= 18 ? 'social' : 'mixed',
+      preferredReplyDepth: promptText.trim().length <= 18 ? 'brief' : 'normal',
+      confidence: 0,
+      rationale: 'group_default',
+    };
   }
 }

@@ -458,6 +458,30 @@ export interface GenerateReplyResult {
   structuredPlan?: StructuredReplyPlan;
 }
 
+export type ChatTurnAttachmentIntent =
+  | 'none'
+  | 'casual_share'
+  | 'explicit_analysis'
+  | 'selfie_feedback'
+  | 'style_reference'
+  | 'generation_reference';
+
+export type ChatTurnSocialMode = 'social' | 'task' | 'mixed';
+
+export type ChatTurnReplyDepth = 'brief' | 'normal' | 'detailed';
+
+export interface ChatTurnSemantics {
+  wantsVoiceReply: boolean;
+  wantsGeneratedImage: boolean;
+  generatedImagePrompt?: string;
+  attachmentIntent: ChatTurnAttachmentIntent;
+  treatImageAsUserRepresentation: boolean;
+  socialMode: ChatTurnSocialMode;
+  preferredReplyDepth: ChatTurnReplyDepth;
+  confidence: number;
+  rationale?: string;
+}
+
 export interface MomentGenerationWorldContext {
   dateTimeText: string;
   timeText: string;
