@@ -17,6 +17,7 @@ import { SystemConfigService } from '../config/config.service';
 import { decryptUserApiKey, encryptUserApiKey } from '../auth/api-key-crypto';
 import {
   buildImageGenerationRequestBody,
+  isLikelyGrokVisionModel,
   isLikelyGrokCompatibleProvider,
   resolveEffectiveImageGenerationConfig,
 } from './image-generation-config';
@@ -448,8 +449,11 @@ export class InferenceService implements OnModuleInit {
   }
 
   private inferVisionSupport(modelId: string) {
-    return /(vision|gpt-4o|gpt-4\.1|gpt-5|gemini|claude|vl|multimodal)/i.test(
-      modelId,
+    return (
+      isLikelyGrokVisionModel(modelId) ||
+      /(vision|gpt-4o|gpt-4\.1|gpt-5|gemini|claude|vl|multimodal)/i.test(
+        modelId,
+      )
     );
   }
 

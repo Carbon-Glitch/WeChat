@@ -19,12 +19,34 @@ export type EffectiveImageGenerationConfig = {
   source: 'explicit' | 'grok_fallback' | 'mixed_grok';
 };
 
+type GrokMultimodalRoutingInput = {
+  endpoint?: string | null;
+  model?: string | null;
+  apiStyle?: 'openai-chat-completions' | 'openai-responses' | null;
+  hasImageInput?: boolean;
+  hasAudioInput?: boolean;
+  hasDocumentInput?: boolean;
+};
+
 function trim(value?: string | null) {
   return value?.trim() || '';
 }
 
 export function isGrokImageGenerationModel(modelId?: string | null) {
   return /^grok-[\w.-]*image/i.test(trim(modelId));
+}
+
+export function isLikelyGrokVisionModel(modelId?: string | null) {
+  const normalized = trim(modelId).toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+
+  if (isGrokImageGenerationModel(normalized)) {
+    return false;
+  }
+
+  return /^grok-[\w.-]+/.test(normalized);
 }
 
 export function isLikelyGrokCompatibleEndpoint(endpoint?: string | null) {
@@ -57,6 +79,27 @@ export function isLikelyGrokCompatibleProvider(
     isLikelyGrokCompatibleEndpoint(input.endpoint) ||
     isLikelyGrokCompatibleEndpoint(input.imageGenerationEndpoint)
   );
+}
+
+export function shouldPreferResponsesApiForMultimodal(
+  input: GrokMultimodalRoutingInput,
+) {
+  if (input.apiStyle === 'openai-responses') {
+    return true;
+  }
+
+  if (input.hasAudioInput) {
+    return false;
+  }
+
+  if (!input.hasImageInput && !input.hasDocumentInput) {
+    return false;
+  }
+
+  return isLikelyGrokCompatibleProvider({
+    endpoint: input.endpoint,
+    model: input.model,
+  });
 }
 
 export function resolveEffectiveImageGenerationConfig(

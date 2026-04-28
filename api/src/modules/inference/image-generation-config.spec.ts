@@ -1,7 +1,9 @@
 import {
   DEFAULT_GROK_IMAGE_GENERATION_MODEL,
   buildImageGenerationRequestBody,
+  isLikelyGrokVisionModel,
   resolveEffectiveImageGenerationConfig,
+  shouldPreferResponsesApiForMultimodal,
 } from './image-generation-config';
 
 describe('image generation config helpers', () => {
@@ -67,5 +69,35 @@ describe('image generation config helpers', () => {
       prompt: 'A calm night street in Shanghai',
       n: 1,
     });
+  });
+
+  it('treats modern grok chat variants as vision-capable even when the exact suffix is not in catalog', () => {
+    expect(isLikelyGrokVisionModel('grok-4.20-0309-non-reasoning')).toBe(true);
+    expect(isLikelyGrokVisionModel(DEFAULT_GROK_IMAGE_GENERATION_MODEL)).toBe(
+      false,
+    );
+  });
+
+  it('prefers responses api for grok multimodal requests even when the provider defaults to chat completions', () => {
+    expect(
+      shouldPreferResponsesApiForMultimodal({
+        endpoint: 'https://grok2.oricreate.org/v1',
+        model: 'grok-4.20-0309-non-reasoning',
+        apiStyle: 'openai-chat-completions',
+        hasImageInput: true,
+        hasAudioInput: false,
+        hasDocumentInput: false,
+      }),
+    ).toBe(true);
+    expect(
+      shouldPreferResponsesApiForMultimodal({
+        endpoint: 'https://grok2.oricreate.org/v1',
+        model: 'grok-4.20-0309-non-reasoning',
+        apiStyle: 'openai-chat-completions',
+        hasImageInput: true,
+        hasAudioInput: true,
+        hasDocumentInput: false,
+      }),
+    ).toBe(false);
   });
 });

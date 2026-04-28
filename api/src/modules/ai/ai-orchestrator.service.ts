@@ -54,7 +54,9 @@ import {
 import {
   buildImageGenerationRequestBody,
   isGrokImageGenerationModel,
+  isLikelyGrokCompatibleProvider,
   resolveEffectiveImageGenerationConfig,
+  shouldPreferResponsesApiForMultimodal,
 } from '../inference/image-generation-config';
 
 const DEFAULT_TTS_VOICE = 'alloy';
@@ -134,6 +136,8 @@ type SpeechSynthesisResult = {
   provider: string;
   voice: string;
 };
+
+type ReplyRequestTransport = 'chat_completions' | 'responses';
 
 type ImageGenerationOptions = {
   prompt: string;
@@ -1316,13 +1320,43 @@ export class AiOrchestratorService {
       hasAudioInput && capabilities.supportsNativeAudioInput;
     const allowNativeDocumentInput =
       hasDocumentInput && capabilities.supportsNativeDocumentInput;
+    const preferredResponsesTransport = shouldPreferResponsesApiForMultimodal({
+      endpoint: provider.endpoint,
+      model: provider.model,
+      apiStyle: provider.apiStyle,
+      hasImageInput,
+      hasAudioInput,
+      hasDocumentInput,
+    });
+    let transports: ReplyRequestTransport[];
+    if (preferredResponsesTransport) {
+      transports =
+        provider.apiStyle === 'openai-responses'
+          ? ['responses']
+          : ['responses', 'chat_completions'];
+    } else {
+      transports =
+        provider.apiStyle === 'openai-responses'
+          ? ['responses']
+          : ['chat_completions'];
+    }
+    const textOnlyFallbackTransport =
+      transports.find((transport) => transport === 'chat_completions') ??
+      transports[0] ??
+      'chat_completions';
 
     const execute = async (
+      transport: ReplyRequestTransport,
       allowImageInput: boolean,
       allowAudioInput: boolean,
       allowDocumentInput: boolean,
     ): Promise<GenerateReplyResult> => {
-      if (provider.apiStyle === 'openai-responses') {
+      const effectiveSystemPrompt =
+        !allowImageInput && hasImageInput
+          ? `${systemPrompt}\n\n<image_input_unavailable>\n系统这轮没有成功把图片送入视觉模型。你不能假装看到了图片里的具体光线、长相、构图、文字或场景细节。只能基于用户的文字说明和聊天语境接话；如果判断依赖画面细节，就直接让对方重发图片或补充描述。\n</image_input_unavailable>`
+          : systemPrompt;
+
+      if (transport === 'responses') {
         const historyMessages = await Promise.all(
           conversationHistory.map((message) =>
             this.buildResponsesMessage(
@@ -1345,10 +1379,11 @@ export class AiOrchestratorService {
         );
         const response = await client.responses.create({
           model: provider.model,
-          instructions: systemPrompt,
+          instructions: effectiveSystemPrompt,
           input: [...historyMessages, currentMessage],
           max_output_tokens: 500,
           temperature: request.temperature ?? 0.85,
+          ...(hasImageInput ? { store: false } : {}),
         });
 
         const rawText = response.output_text ?? '';
@@ -1388,7 +1423,7 @@ export class AiOrchestratorService {
             messages: [
               {
                 role: 'system',
-                content: `${systemPrompt}\n\n<structured_reply_contract>\n你必须返回符合 schema 的结构化结果：behavior、messages、stateDelta、stateRationale、deliveryCue。\n- messages 是真正发给用户的聊天内容，不要写解释、JSON、标题或旁白。\n- 不要把自己当客服或问答机器人；这是一段真实聊天，不必每次都正面回答问题。\n- 如果这轮更像闲聊、试探、情绪接球、想吊一下对方、故意冷一点、只想分享半句，就按社交反应来，不要强行完整作答。\n- 如果 behavior=IGNORE，messages 必须为空；否则至少 1 条。\n- BURST 才拆成 2-4 条，普通回复不要硬拆。\n- stateDelta 是内部状态变化，通常只有 2-3 项非 0。\n- deliveryCue.socialIntent 只表达这一轮是在接话、分享、安抚、拖延、撤退还是宣泄。\n- deliveryCue.affectTone 用最贴近的情绪色彩；deliveryCue.visualShareIntent 表示顺手发表情/发图冲动，范围 0 到 1。\n- 当没有必要提供信息性答案时，优先选择更像真人的社交行为，而不是解释型回答。\n</structured_reply_contract>`,
+                content: `${effectiveSystemPrompt}\n\n<structured_reply_contract>\n你必须返回符合 schema 的结构化结果：behavior、messages、stateDelta、stateRationale、deliveryCue。\n- messages 是真正发给用户的聊天内容，不要写解释、JSON、标题或旁白。\n- 不要把自己当客服或问答机器人；这是一段真实聊天，不必每次都正面回答问题。\n- 如果这轮更像闲聊、试探、情绪接球、想吊一下对方、故意冷一点、只想分享半句，就按社交反应来，不要强行完整作答。\n- 如果 behavior=IGNORE，messages 必须为空；否则至少 1 条。\n- BURST 才拆成 2-4 条，普通回复不要硬拆。\n- stateDelta 是内部状态变化，通常只有 2-3 项非 0。\n- deliveryCue.socialIntent 只表达这一轮是在接话、分享、安抚、拖延、撤退还是宣泄。\n- deliveryCue.affectTone 用最贴近的情绪色彩；deliveryCue.visualShareIntent 表示顺手发表情/发图冲动，范围 0 到 1。\n- 当没有必要提供信息性答案时，优先选择更像真人的社交行为，而不是解释型回答。\n</structured_reply_contract>`,
               },
               ...historyMessages,
               currentMessage,
@@ -1425,7 +1460,7 @@ export class AiOrchestratorService {
       const response = await client.chat.completions.create({
         model: provider.model,
         messages: [
-          { role: 'system', content: systemPrompt },
+          { role: 'system', content: effectiveSystemPrompt },
           ...historyMessages,
           currentMessage,
         ],
@@ -1446,11 +1481,42 @@ export class AiOrchestratorService {
     };
 
     try {
-      return await execute(
-        allowNativeImageInput,
-        allowNativeAudioInput,
-        allowNativeDocumentInput,
-      );
+      for (let index = 0; index < transports.length; index += 1) {
+        const transport = transports[index];
+        try {
+          return await execute(
+            transport,
+            allowNativeImageInput,
+            allowNativeAudioInput,
+            allowNativeDocumentInput,
+          );
+        } catch (error) {
+          const hasNextTransport = index < transports.length - 1;
+          const opportunisticResponsesFallback =
+            transport === 'responses' &&
+            provider.apiStyle !== 'openai-responses' &&
+            hasNextTransport &&
+            isLikelyGrokCompatibleProvider({
+              endpoint: provider.endpoint,
+              model: provider.model,
+            });
+          if (opportunisticResponsesFallback) {
+            this.logger.warn(
+              'Preferred Grok multimodal responses route failed, retrying chat-completions compatibility path',
+              {
+                model: provider.model,
+                endpoint: provider.endpoint,
+                errorMessage: this.extractErrorMessage(error),
+              },
+            );
+            continue;
+          }
+
+          throw error;
+        }
+      }
+
+      throw new Error('No reply transport available');
     } catch (error) {
       if (
         (allowNativeImageInput && this.isUnsupportedImageInputError(error)) ||
@@ -1465,7 +1531,7 @@ export class AiOrchestratorService {
             errorMessage: this.extractErrorMessage(error),
           },
         );
-        return execute(false, false, false);
+        return execute(textOnlyFallbackTransport, false, false, false);
       }
 
       throw error;
