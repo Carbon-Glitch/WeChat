@@ -1,5 +1,6 @@
 import {
   type ReactNode,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -17,7 +18,6 @@ import {
 } from "../../components/chat-message-list";
 import {
   encodeChatReplyText,
-  sanitizeDisplayedChatText,
   type ChatReplyMetadata,
 } from "../../lib/chat-text";
 import { resolveMessageSemanticPreview } from "../../lib/message-attachment-semantic";
@@ -137,6 +137,7 @@ export function ConversationThreadPanel({
     retryMessage,
     setSocketError,
     setText,
+    deliveryPresence,
     socketError,
     text,
     typingState,
@@ -198,9 +199,15 @@ export function ConversationThreadPanel({
       ? `${participants.length || 0} 人群聊`
       : typingState?.stage === "image_generation"
         ? "对方正在生成图片..."
-        : typingState
-          ? "对方正在回复..."
-        : undefined;
+        : typingState?.stage === "hesitation"
+          ? "对方像是想说点什么..."
+          : typingState?.stage === "follow_up"
+            ? "对方还在接着发..."
+            : typingState
+              ? "对方正在回复..."
+              : deliveryPresence?.kind === "hesitation"
+                ? "对方像是打了又删..."
+                : undefined;
 
   const hasHighlightedMessage = renderedMessages.some(
     (message) => message.id === highlightedMessageId,
@@ -343,34 +350,46 @@ export function ConversationThreadPanel({
     setReplyDraft(null);
   };
 
-  const startDirectCall = (kind: DesktopChatCallKind) => {
-    if (isDesktop) {
-      setDesktopCallPanelState({
-        kind,
-        source: "desktop",
+  const startDirectCall = useCallback(
+    (kind: DesktopChatCallKind) => {
+      if (isDesktop) {
+        setDesktopCallPanelState({
+          kind,
+          source: "desktop",
+        });
+        return;
+      }
+
+      void navigate({
+        to:
+          kind === "voice"
+            ? "/chat/$conversationId/voice-call"
+            : "/chat/$conversationId/video-call",
+        params: { conversationId },
+        ...(currentMobileRouteHash ? { hash: currentMobileRouteHash } : {}),
       });
-      return;
-    }
+      onDesktopCallAction?.(kind);
+    },
+    [
+      conversationId,
+      currentMobileRouteHash,
+      isDesktop,
+      navigate,
+      onDesktopCallAction,
+    ],
+  );
 
-    void navigate({
-      to:
-        kind === "voice"
-          ? "/chat/$conversationId/voice-call"
-          : "/chat/$conversationId/video-call",
-      params: { conversationId },
-      ...(currentMobileRouteHash ? { hash: currentMobileRouteHash } : {}),
-    });
-    onDesktopCallAction?.(kind);
-  };
+  const handleDesktopCallAction = useCallback(
+    (kind: DesktopChatCallKind) => {
+      if (kind === "video" && !guardVideoEntry()) {
+        return;
+      }
 
-  const handleDesktopCallAction = (kind: DesktopChatCallKind) => {
-    if (kind === "video" && !guardVideoEntry()) {
-      return;
-    }
-
-    clearEntryNotice();
-    startDirectCall(kind);
-  };
+      clearEntryNotice();
+      startDirectCall(kind);
+    },
+    [clearEntryNotice, guardVideoEntry, startDirectCall],
+  );
 
   const handleDismissRouteContextNotice = () => {
     routeContextNotice?.onDismiss?.();
@@ -399,7 +418,9 @@ export function ConversationThreadPanel({
       return;
     }
 
-    if (handledDesktopCallRequestTokenRef.current === desktopCallRequest.token) {
+    if (
+      handledDesktopCallRequestTokenRef.current === desktopCallRequest.token
+    ) {
       return;
     }
 
@@ -769,9 +790,7 @@ export function ConversationThreadPanel({
           <ChatComposer
             value={text}
             placeholder={
-              isReminderConversation
-                ? "直接说：明早8点提醒我吃药"
-                : "输入消息"
+              isReminderConversation ? "直接说：明早8点提醒我吃药" : "输入消息"
             }
             variant={isDesktop ? "desktop" : "mobile"}
             pending={sendMutation.isPending}

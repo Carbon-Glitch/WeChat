@@ -96,6 +96,7 @@ export type ChatReplyDeliveryPlan = {
 };
 
 type TimelineMessage = Pick<Message, 'type' | 'text'>;
+type TimelineTypingStage = 'reply' | 'follow_up' | 'hesitation';
 
 export async function runChatDeliveryTimeline<
   TMessage extends TimelineMessage,
@@ -103,8 +104,8 @@ export async function runChatDeliveryTimeline<
   plan: ChatReplyDeliveryPlan;
   messages: TMessage[];
   onReadReceipt: () => void | Promise<void>;
-  onTypingStart: () => void | Promise<void>;
-  onTypingStop: () => void | Promise<void>;
+  onTypingStart: (stage: TimelineTypingStage) => void | Promise<void>;
+  onTypingStop: (stage: TimelineTypingStage) => void | Promise<void>;
   onMessage: (message: TMessage) => void | Promise<void>;
   sleep?: (durationMs: number) => Promise<void>;
   rng?: RandomSource;
@@ -122,37 +123,50 @@ export async function runChatDeliveryTimeline<
   }
 
   if (input.plan.typing.enabled) {
-    await input.onTypingStart();
+    let activeStage: TimelineTypingStage = 'reply';
     if (input.plan.hesitationGesture === 'typing_then_cancel') {
-      await input.onTypingStop();
-      await sleep(input.plan.hesitationPauseMs ?? 0);
-      await input.onTypingStart();
+      activeStage = 'hesitation';
+      await input.onTypingStart(activeStage);
+      const hesitationPauseMs = input.plan.hesitationPauseMs ?? 0;
+      const visibleHesitationMs = Math.min(
+        900,
+        Math.max(320, Math.round(hesitationPauseMs * 0.4)),
+      );
+      await sleep(visibleHesitationMs);
+      await input.onTypingStop(activeStage);
+      await sleep(Math.max(0, hesitationPauseMs - visibleHesitationMs));
+      activeStage = 'reply';
+      await input.onTypingStart(activeStage);
+    } else {
+      await input.onTypingStart(activeStage);
     }
-  }
-
-  for (let index = 0; index < input.messages.length; index += 1) {
-    const message = input.messages[index];
-    if (input.plan.typing.enabled) {
+    for (let index = 0; index < input.messages.length; index += 1) {
+      const message = input.messages[index];
       await sleep(
         computeTypingDuration(message.text ?? '', input.plan, {
           isSticker: message.type === 'sticker',
         }),
       );
+
+      await input.onMessage(message);
+
+      if (index < input.messages.length - 1) {
+        await input.onTypingStop(activeStage);
+        await sleep(
+          computeFollowUpPauseDuration(message.text ?? '', input.plan, rng),
+        );
+        activeStage = 'follow_up';
+        await input.onTypingStart(activeStage);
+      }
     }
 
-    await input.onMessage(message);
-
-    if (input.plan.typing.enabled && index < input.messages.length - 1) {
-      await input.onTypingStop();
-      await sleep(
-        computeFollowUpPauseDuration(message.text ?? '', input.plan, rng),
-      );
-      await input.onTypingStart();
-    }
+    await input.onTypingStop(activeStage);
+    return;
   }
 
-  if (input.plan.typing.enabled) {
-    await input.onTypingStop();
+  for (let index = 0; index < input.messages.length; index += 1) {
+    const message = input.messages[index];
+    await input.onMessage(message);
   }
 }
 

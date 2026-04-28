@@ -11,6 +11,7 @@ import { CharactersModule } from '../characters/characters.module';
 import { AuthModule } from '../auth/auth.module';
 import { SocialModule } from '../social/social.module';
 import { CyberAvatarModule } from '../cyber-avatar/cyber-avatar.module';
+import { ChatModule } from '../chat/chat.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { CyberAvatarModule } from '../cyber-avatar/cyber-avatar.module';
     AuthModule,
     SocialModule,
     forwardRef(() => CyberAvatarModule),
+    ChatModule,
   ],
   providers: [FeedService],
   controllers: [FeedController],

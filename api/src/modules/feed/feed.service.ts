@@ -23,6 +23,7 @@ import type {
   MomentVideoAsset,
 } from '../moments/moment-media.types';
 import { MomentPostEntity } from '../moments/moment-post.entity';
+import { ChatService } from '../chat/chat.service';
 
 type FeedSurface = 'feed' | 'channels';
 type FeedChannelHomeSection = 'recommended' | 'friends' | 'following' | 'live';
@@ -136,6 +137,7 @@ export class FeedService implements OnModuleInit {
     private readonly worldOwnerService: WorldOwnerService,
     private readonly socialService: SocialService,
     private readonly cyberAvatar: CyberAvatarService,
+    private readonly chatService: ChatService,
   ) {}
 
   async onModuleInit() {
@@ -220,7 +222,11 @@ export class FeedService implements OnModuleInit {
         avatarContext,
       ),
       this.buildOwnerStateMap(pagedPosts, owner.id),
-      this.buildChannelAuthorSummaries(allVisiblePosts, owner.id, avatarContext),
+      this.buildChannelAuthorSummaries(
+        allVisiblePosts,
+        owner.id,
+        avatarContext,
+      ),
       this.buildLiveEntries(allVisiblePosts, avatarContext),
       this.buildChannelSectionCounts(allVisiblePosts, owner.id),
     ]);
@@ -956,11 +962,29 @@ export class FeedService implements OnModuleInit {
       if (!profile) continue;
       try {
         const observation = await this.buildFeedAiObservation(post);
+        const threadContext =
+          await this.chatService.getDirectThreadContextForCharacter(char.id, {
+            historyLimit: 12,
+          });
+        const recentCommentContext = await this.buildFeedRecentCommentContext(
+          post.id,
+        );
         const reply = await this.ai.generateReply({
           profile,
-          conversationHistory: [],
-          userMessage: `你在${post.surface === 'channels' ? '视频号' : '广场动态'}里看到一条内容：${observation.summary}，用一句话自然地评论，不超过25字。`,
+          conversationHistory: threadContext.history,
+          userMessage: `你在${
+            post.surface === 'channels' ? '视频号' : '广场动态'
+          }里看到一条内容：${observation.summary}。${
+            recentCommentContext
+              ? `最近评论区是：\n${recentCommentContext}\n`
+              : ''
+          }像你刷到熟人动态时顺手留一句，别像审题或写总结，不超过25字。`,
           userMessageParts: observation.parts,
+          chatContext: {
+            currentActivity: char.currentActivity,
+            lastChatAt:
+              threadContext.lastOwnerMessageAt ?? threadContext.lastActivityAt,
+          },
           usageContext: {
             surface: 'app',
             scene: 'feed_comment_generate',
@@ -1698,6 +1722,22 @@ export class FeedService implements OnModuleInit {
     };
   }
 
+  private async buildFeedRecentCommentContext(postId: string) {
+    const recentComments = await this.commentRepo.find({
+      where: { postId, status: 'published' },
+      order: { createdAt: 'DESC' },
+      take: 4,
+    });
+    if (!recentComments.length) {
+      return '';
+    }
+
+    return recentComments
+      .reverse()
+      .map((comment) => `- ${comment.authorName}：${comment.text.trim()}`)
+      .join('\n');
+  }
+
   private describeFeedMediaForAi(
     media: MomentMediaAsset[],
     mediaType: FeedMediaType,
@@ -1851,10 +1891,7 @@ export class FeedService implements OnModuleInit {
         visibleCharacters.map((character) => character.id),
       ),
       characterAvatarById: new Map(
-        visibleCharacters.map((character) => [
-          character.id,
-          character.avatar,
-        ]),
+        visibleCharacters.map((character) => [character.id, character.avatar]),
       ),
     };
   }
@@ -1866,7 +1903,9 @@ export class FeedService implements OnModuleInit {
     avatarContext: FeedAvatarContext,
   ) {
     if (authorType === 'character' && authorId) {
-      return avatarContext.characterAvatarById.get(authorId) ?? currentAvatar ?? '';
+      return (
+        avatarContext.characterAvatarById.get(authorId) ?? currentAvatar ?? ''
+      );
     }
 
     if (
@@ -1908,17 +1947,20 @@ export class FeedService implements OnModuleInit {
       return currentAvatar ?? '';
     };
 
-    const pendingPostUpdates = posts.reduce<FeedPostEntity[]>((updates, post) => {
-      const nextAvatar = resolveAvatar(
-        post.authorType,
-        post.authorId,
-        post.authorAvatar,
-      );
-      if (nextAvatar && nextAvatar !== post.authorAvatar) {
-        updates.push({ ...post, authorAvatar: nextAvatar });
-      }
-      return updates;
-    }, []);
+    const pendingPostUpdates = posts.reduce<FeedPostEntity[]>(
+      (updates, post) => {
+        const nextAvatar = resolveAvatar(
+          post.authorType,
+          post.authorId,
+          post.authorAvatar,
+        );
+        if (nextAvatar && nextAvatar !== post.authorAvatar) {
+          updates.push({ ...post, authorAvatar: nextAvatar });
+        }
+        return updates;
+      },
+      [],
+    );
     const pendingCommentUpdates = comments.reduce<FeedCommentEntity[]>(
       (updates, comment) => {
         const nextAvatar = resolveAvatar(
@@ -1935,7 +1977,9 @@ export class FeedService implements OnModuleInit {
     );
 
     await Promise.all([
-      pendingPostUpdates.length > 0 ? this.postRepo.save(pendingPostUpdates) : null,
+      pendingPostUpdates.length > 0
+        ? this.postRepo.save(pendingPostUpdates)
+        : null,
       pendingCommentUpdates.length > 0
         ? this.commentRepo.save(pendingCommentUpdates)
         : null,

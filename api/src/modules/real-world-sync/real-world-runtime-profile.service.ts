@@ -5,6 +5,10 @@ import type {
   ScenePrompts,
 } from '../ai/ai.types';
 import type { CharacterEntity } from '../characters/character.entity';
+import {
+  clonePersonalityProfile,
+  materializeCharacterRuntimeProfile,
+} from '../characters/character-runtime-state';
 import { RealWorldSyncService } from './real-world-sync.service';
 
 const SCENE_KEYS: SceneKey[] = [
@@ -48,50 +52,17 @@ function cloneScenePrompts(
 }
 
 function cloneProfile(profile: PersonalityProfile): PersonalityProfile {
+  const cloned = clonePersonalityProfile(profile);
   return {
-    ...profile,
-    expertDomains: [...(profile.expertDomains ?? [])],
-    scenePrompts: cloneScenePrompts(profile.scenePrompts),
-    traits: {
-      ...profile.traits,
-      speechPatterns: [...(profile.traits?.speechPatterns ?? [])],
-      catchphrases: [...(profile.traits?.catchphrases ?? [])],
-      topicsOfInterest: [...(profile.traits?.topicsOfInterest ?? [])],
-    },
-    identity: profile.identity
+    ...cloned,
+    scenePrompts: cloneScenePrompts(cloned.scenePrompts),
+    realWorldContext: cloned.realWorldContext
       ? {
-          ...profile.identity,
-        }
-      : undefined,
-    behavioralPatterns: profile.behavioralPatterns
-      ? {
-          ...profile.behavioralPatterns,
-          taboos: [...(profile.behavioralPatterns.taboos ?? [])],
-          quirks: [...(profile.behavioralPatterns.quirks ?? [])],
-        }
-      : undefined,
-    cognitiveBoundaries: profile.cognitiveBoundaries
-      ? {
-          ...profile.cognitiveBoundaries,
-        }
-      : undefined,
-    reasoningConfig: profile.reasoningConfig
-      ? {
-          ...profile.reasoningConfig,
-        }
-      : undefined,
-    memory: profile.memory
-      ? {
-          ...profile.memory,
-        }
-      : undefined,
-    realWorldContext: profile.realWorldContext
-      ? {
-          ...profile.realWorldContext,
+          ...cloned.realWorldContext,
           sceneOverlays: cloneScenePrompts(
-            profile.realWorldContext.sceneOverlays,
+            cloned.realWorldContext.sceneOverlays,
           ),
-          signalTitles: [...(profile.realWorldContext.signalTitles ?? [])],
+          signalTitles: [...(cloned.realWorldContext.signalTitles ?? [])],
         }
       : undefined,
   };
@@ -133,13 +104,31 @@ export class RealWorldRuntimeProfileService {
   constructor(private readonly realWorldSync: RealWorldSyncService) {}
 
   async buildRuntimeProfileFromCharacter(
-    character: Pick<CharacterEntity, 'id' | 'profile'> | null | undefined,
+    character:
+      | Pick<
+          CharacterEntity,
+          | 'id'
+          | 'profile'
+          | 'intimacyLevel'
+          | 'dailyMood'
+          | 'dailyEnergy'
+          | 'sleepQualityLastNight'
+          | 'dailyAgenda'
+          | 'dailyStateGeneratedAt'
+        >
+      | null
+      | undefined,
   ): Promise<PersonalityProfile | undefined> {
     if (!character?.profile) {
       return undefined;
     }
 
-    const baseProfile = cloneProfile(character.profile);
+    const materializedProfile = materializeCharacterRuntimeProfile(character);
+    if (!materializedProfile) {
+      return undefined;
+    }
+
+    const baseProfile = cloneProfile(materializedProfile);
     const runtimeContext = await this.realWorldSync.resolveRuntimeContext(
       character.id,
     );

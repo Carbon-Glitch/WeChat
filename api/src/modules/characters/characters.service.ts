@@ -10,6 +10,10 @@ import { CharacterEntity } from './character.entity';
 import { PersonalityProfile } from '../ai/ai.types';
 import { applyPersistentNaturalDialogueProfile } from '../ai/prompt-naturalness';
 import { buildDefaultPersonalityExtensions } from '../ai/npc-state-vector';
+import {
+  materializeCharacterRuntimeProfile,
+  syncLegacyDailyStateProjection,
+} from './character-runtime-state';
 import { ConversationEntity } from '../chat/conversation.entity';
 import { MessageEntity } from '../chat/message.entity';
 import { GroupEntity } from '../chat/group.entity';
@@ -37,9 +41,7 @@ import {
   buildDefaultCharacters,
   DEFAULT_CHARACTER_IDS,
 } from './default-characters';
-import {
-  getCelebrityCharacterPresetGroup,
-} from './celebrity-character-presets';
+import { getCelebrityCharacterPresetGroup } from './celebrity-character-presets';
 import {
   BUILT_IN_CHARACTER_PRESETS,
   getBuiltInCharacterPreset,
@@ -108,7 +110,20 @@ export class CharactersService implements OnModuleInit {
   }
 
   async getRuntimeProfileFromCharacter(
-    character: Pick<CharacterEntity, 'id' | 'profile'> | null | undefined,
+    character:
+      | Pick<
+          CharacterEntity,
+          | 'id'
+          | 'profile'
+          | 'intimacyLevel'
+          | 'dailyMood'
+          | 'dailyEnergy'
+          | 'sleepQualityLastNight'
+          | 'dailyAgenda'
+          | 'dailyStateGeneratedAt'
+        >
+      | null
+      | undefined,
   ): Promise<PersonalityProfile | undefined> {
     return this.realWorldRuntimeProfile.buildRuntimeProfileFromCharacter(
       character,
@@ -116,6 +131,11 @@ export class CharactersService implements OnModuleInit {
   }
 
   async upsert(character: CharacterEntity): Promise<void> {
+    const runtimeProfile = materializeCharacterRuntimeProfile(character);
+    if (runtimeProfile) {
+      character.profile = runtimeProfile;
+      syncLegacyDailyStateProjection(character);
+    }
     await this.repo.save(character);
   }
 
@@ -227,7 +247,9 @@ export class CharactersService implements OnModuleInit {
                 name: preset.character.name,
                 intimacyLevel: preset.character.intimacyLevel ?? 0,
               }),
-              ...applyPersistentNaturalDialogueProfile(preset.character.profile),
+              ...applyPersistentNaturalDialogueProfile(
+                preset.character.profile,
+              ),
             }
           : buildDefaultPersonalityExtensions({
               name: preset.character.name,

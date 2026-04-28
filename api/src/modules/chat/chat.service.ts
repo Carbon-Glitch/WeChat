@@ -31,6 +31,10 @@ import {
 import { WorldOwnerService } from '../auth/world-owner.service';
 import { REMINDER_CHARACTER_ID } from '../characters/reminder-character';
 import { CharacterEntity } from '../characters/character.entity';
+import {
+  materializeCharacterRuntimeProfile,
+  syncLegacyDailyStateProjection,
+} from '../characters/character-runtime-state';
 import { CharactersService } from '../characters/characters.service';
 import { NarrativeService } from '../narrative/narrative.service';
 import { ReminderRuntimeService } from '../reminder-runtime/reminder-runtime.service';
@@ -817,6 +821,55 @@ export class ChatService {
     return this.serializeMessage(messageEntity);
   }
 
+  async getDirectThreadContextForCharacter(
+    characterId: string,
+    options?: { historyLimit?: number },
+  ): Promise<{
+    conversation: ConversationEntity | null;
+    history: ChatMessage[];
+    lastOwnerMessageAt?: Date;
+    lastActivityAt?: Date;
+  }> {
+    const userFacingConversations = filterUserFacingConversations(
+      await this.convRepo.find({
+        order: { lastActivityAt: 'DESC', updatedAt: 'DESC', createdAt: 'DESC' },
+      }),
+    );
+    const conversation =
+      userFacingConversations.find(
+        (item) =>
+          item.type !== 'group' && item.participants.includes(characterId),
+      ) ?? null;
+    if (!conversation) {
+      return {
+        conversation: null,
+        history: [],
+      };
+    }
+
+    const normalizedConversation =
+      await this.normalizeLegacyConversationEntity(conversation);
+    const history = await this.ensureConversationHistory(
+      normalizedConversation,
+    );
+    const historyLimit = Math.max(1, Math.min(options?.historyLimit ?? 14, 40));
+    const lastOwnerMessage = await this.msgRepo.findOne({
+      where: {
+        conversationId: normalizedConversation.id,
+        senderType: 'user',
+      },
+      order: { createdAt: 'DESC' },
+    });
+    return {
+      conversation: normalizedConversation,
+      history: history.slice(-historyLimit),
+      lastOwnerMessageAt: lastOwnerMessage?.createdAt,
+      lastActivityAt:
+        normalizedConversation.lastActivityAt ??
+        normalizedConversation.updatedAt,
+    };
+  }
+
   async saveSystemMessage(
     conversationId: string,
     text: string,
@@ -971,6 +1024,10 @@ export class ChatService {
       },
       order: { createdAt: 'DESC' },
     });
+    const runtimeCharacterProfile = charEntity
+      ? materializeCharacterRuntimeProfile(charEntity)
+      : undefined;
+    const effectiveProfile = runtimeCharacterProfile ?? profile;
     const chatContext = {
       currentActivity: charEntity?.currentActivity,
       lastChatAt: lastMsg?.createdAt,
@@ -1078,7 +1135,7 @@ export class ChatService {
             : '';
     if (delegatedReplySource && delegatedReplyText) {
       aiReplyResult = await this.generateExpressiveDelegatedReply({
-        profile,
+        profile: effectiveProfile,
         conversationHistory: history,
         userMessage: resolvedInput.promptText,
         userMessageParts: resolvedInput.aiParts,
@@ -1095,7 +1152,7 @@ export class ChatService {
           scopeLabel: entity.title,
           ownerId: owner.id,
           characterId: charId,
-          characterName: profile.name,
+          characterName: effectiveProfile.name,
           conversationId: convId,
         },
       });
@@ -1109,7 +1166,7 @@ export class ChatService {
       assistantReplyText = reminderResult.responseText?.trim() ?? '';
     } else {
       aiReplyResult = await this.ai.generateReply({
-        profile,
+        profile: effectiveProfile,
         conversationHistory: history,
         userMessage: resolvedInput.promptText,
         userMessageParts: resolvedInput.aiParts,
@@ -1125,7 +1182,7 @@ export class ChatService {
           scopeLabel: entity.title,
           ownerId: owner.id,
           characterId: charId,
-          characterName: profile.name,
+          characterName: effectiveProfile.name,
           conversationId: convId,
         },
       });
@@ -1143,10 +1200,12 @@ export class ChatService {
           });
     const orchestrationContext: ChatOrchestrationContext = {
       behavior: aiReplyResult?.structuredPlan?.behavior,
-      stateVector: charEntity?.profile?.stateVector ?? profile.stateVector,
+      stateVector:
+        charEntity?.profile?.stateVector ?? effectiveProfile.stateVector,
       stateDelta: aiReplyResult?.structuredPlan?.stateDelta,
       deliveryCue: aiReplyResult?.structuredPlan?.deliveryCue,
-      dailyState: charEntity?.profile?.dailyState ?? profile.dailyState,
+      dailyState:
+        charEntity?.profile?.dailyState ?? effectiveProfile.dailyState,
       scene: 'chat',
       currentActivity: chatContext.currentActivity,
       replyText: normalizedAssistantReplyText,
@@ -1155,15 +1214,15 @@ export class ChatService {
       now: new Date(),
     };
     const orchestrationTraits: CharacterOrchestrationTraits = {
-      name: profile.name,
-      emojiUsage: profile.traits?.emojiUsage,
-      responseLength: profile.traits?.responseLength,
+      name: effectiveProfile.name,
+      emojiUsage: effectiveProfile.traits?.emojiUsage,
+      responseLength: effectiveProfile.traits?.responseLength,
       chatHabits:
         charEntity?.profile?.expressionPersonality?.chatHabits ??
-        profile.expressionPersonality?.chatHabits,
+        effectiveProfile.expressionPersonality?.chatHabits,
       vulnerabilityTriggers:
         charEntity?.profile?.expressionPersonality?.vulnerabilityTriggers ??
-        profile.expressionPersonality?.vulnerabilityTriggers,
+        effectiveProfile.expressionPersonality?.vulnerabilityTriggers,
     };
     const replyDeliveryPlan = planChatReplyDelivery({
       context: orchestrationContext,
@@ -1366,17 +1425,23 @@ export class ChatService {
       return;
     }
 
+    const runtimeProfile = materializeCharacterRuntimeProfile(character);
+    if (!runtimeProfile) {
+      return;
+    }
+
     const currentState = normalizeNpcStateVector(
-      character.profile?.stateVector,
+      runtimeProfile.stateVector,
       buildInitialNpcStateVector({
         intimacyLevel: character.intimacyLevel,
       }),
     );
     character.profile = {
-      ...character.profile,
+      ...runtimeProfile,
       stateVector: applyNpcStateDelta(currentState, plan.stateDelta),
       stateUpdatedAt: new Date().toISOString(),
     };
+    syncLegacyDailyStateProjection(character);
     await this.characters.upsert(character);
   }
 

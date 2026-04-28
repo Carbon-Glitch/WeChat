@@ -13,6 +13,7 @@ import { SocialModule } from '../social/social.module';
 import { FeedModule } from '../feed/feed.module';
 import { CyberAvatarModule } from '../cyber-avatar/cyber-avatar.module';
 import { ReminderRuntimeModule } from '../reminder-runtime/reminder-runtime.module';
+import { ChatModule } from '../chat/chat.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { ReminderRuntimeModule } from '../reminder-runtime/reminder-runtime.modu
     FeedModule,
     forwardRef(() => CyberAvatarModule),
     ReminderRuntimeModule,
+    ChatModule,
   ],
   providers: [MomentsService],
   controllers: [MomentsController],

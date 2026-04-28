@@ -139,7 +139,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   emitTypingStart(
     roomId: string,
     characterId: string,
-    stage: 'reply' | 'image_generation' = 'reply',
+    stage: 'reply' | 'follow_up' | 'hesitation' | 'image_generation' = 'reply',
   ) {
     if (!this.server) {
       return;
@@ -153,7 +153,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   emitTypingStop(
     roomId: string,
     characterId: string,
-    stage: 'reply' | 'image_generation' = 'reply',
+    stage: 'reply' | 'follow_up' | 'hesitation' | 'image_generation' = 'reply',
   ) {
     if (!this.server) {
       return;
@@ -374,11 +374,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         onReadReceipt: () => {
           this.emitMessageRead(convId, characterId);
         },
-        onTypingStart: () => {
-          this.emitTypingStart(convId, characterId, 'reply');
+        onTypingStart: (stage) => {
+          this.emitTypingStart(convId, characterId, stage);
         },
-        onTypingStop: () => {
-          this.emitTypingStop(convId, characterId, 'reply');
+        onTypingStop: (stage) => {
+          this.emitTypingStop(convId, characterId, stage);
         },
         onMessage: (message) => {
           this.emitThreadMessage(convId, message);

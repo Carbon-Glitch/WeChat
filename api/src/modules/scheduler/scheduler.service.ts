@@ -1191,10 +1191,22 @@ export class SchedulerService {
         const runtimeProfile =
           (await this.charactersService.getRuntimeProfileFromCharacter(char)) ??
           char.profile;
+        const threadContext =
+          await this.chatService.getDirectThreadContextForCharacter(char.id, {
+            historyLimit: 16,
+          });
+        if (!threadContext.conversation) {
+          continue;
+        }
         const replyResult = await this.ai.generateReply({
-          profile: runtimeProfile as any,
-          conversationHistory: [],
-          userMessage: `今天是${today}，结合你的记忆，请判断是否需要主动向用户发送消息。如果不需要，只回复：${noActionToken}`,
+          profile: runtimeProfile,
+          conversationHistory: threadContext.history,
+          userMessage: `今天是${today}，结合你的记忆和最近这段聊天余温，判断现在要不要自然地主动发一条消息。优先顺着最近没接住的话题、你之前留过的线头，或者此刻最合理的关心点续上；不要像系统提醒，也不要凭空开一个陌生话题。如果不需要，只回复：${noActionToken}`,
+          chatContext: {
+            currentActivity: char.currentActivity,
+            lastChatAt:
+              threadContext.lastOwnerMessageAt ?? threadContext.lastActivityAt,
+          },
           extraSystemPromptSections:
             char.id === SELF_CHARACTER_ID
               ? selfCyberAvatarPromptSections
@@ -1214,22 +1226,17 @@ export class SchedulerService {
           continue;
         }
 
-        const convs = filterUserFacingConversations(await this.convRepo.find());
-        let sentForCharacter = 0;
-        for (const conv of convs) {
-          if (!conv.participants.includes(char.id)) continue;
-          await this.chatGateway.sendProactiveMessage(
-            conv.id,
-            char.id,
-            char.name,
-            result,
-          );
-          sentForCharacter += 1;
-          sentMessages += 1;
-          this.logger.debug(
-            `Sent proactive message from ${char.name} to conv ${conv.id}`,
-          );
-        }
+        await this.chatGateway.sendProactiveMessage(
+          threadContext.conversation.id,
+          char.id,
+          char.name,
+          result,
+        );
+        const sentForCharacter = 1;
+        sentMessages += 1;
+        this.logger.debug(
+          `Sent proactive message from ${char.name} to conv ${threadContext.conversation.id}`,
+        );
 
         if (sentForCharacter > 0) {
           this.telemetry.recordCharacterEvent({
@@ -1607,14 +1614,6 @@ export class SchedulerService {
           continue;
         }
 
-        const chatHistory = recentMessages
-          .map((m) =>
-            m.senderType === 'character'
-              ? `${char.name}：${m.text}`
-              : `用户：${m.text}`,
-          )
-          .join('\n');
-
         const newSummary = await this.ai.compressMemory(
           recentMessages.map((m) => ({
             role:
@@ -1623,9 +1622,8 @@ export class SchedulerService {
                 : ('user' as const),
             content: m.text,
           })),
-          ((await this.charactersService.getRuntimeProfileFromCharacter(
-            char,
-          )) ?? char.profile) as any,
+          (await this.charactersService.getRuntimeProfileFromCharacter(char)) ??
+            char.profile,
           {
             surface: 'scheduler',
             scene: 'recent_memory_daily',
@@ -1724,9 +1722,8 @@ export class SchedulerService {
 
         const newCoreMemory = await this.ai.extractCoreMemory(
           interactionHistory,
-          ((await this.charactersService.getRuntimeProfileFromCharacter(
-            char,
-          )) ?? char.profile) as any,
+          (await this.charactersService.getRuntimeProfileFromCharacter(char)) ??
+            char.profile,
           {
             surface: 'scheduler',
             scene: 'core_memory_weekly',

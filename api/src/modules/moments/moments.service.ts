@@ -23,6 +23,7 @@ import { SocialService } from '../social/social.service';
 import { FeedService } from '../feed/feed.service';
 import { CyberAvatarService } from '../cyber-avatar/cyber-avatar.service';
 import { ReminderRuntimeService } from '../reminder-runtime/reminder-runtime.service';
+import { ChatService } from '../chat/chat.service';
 import {
   normalizeMomentMediaDisplayName,
   normalizeOptionalPositiveNumber,
@@ -94,6 +95,7 @@ export class MomentsService implements OnModuleInit {
     private readonly feedService: FeedService,
     private readonly cyberAvatar: CyberAvatarService,
     private readonly reminderRuntime: ReminderRuntimeService,
+    private readonly chatService: ChatService,
     @InjectRepository(MomentEntity)
     private momentRepo: Repository<MomentEntity>,
     @InjectRepository(MomentPostEntity)
@@ -165,7 +167,10 @@ export class MomentsService implements OnModuleInit {
       ownerAvatar: owner.avatar,
     });
     const post = await this.postRepo.findOneBy({ id: postId });
-    if (!post || !this.canOwnerViewPost(post, avatarContext.visibleCharacterIds))
+    if (
+      !post ||
+      !this.canOwnerViewPost(post, avatarContext.visibleCharacterIds)
+    )
       return null;
     return this._enrichPost(post, avatarContext);
   }
@@ -437,9 +442,7 @@ export class MomentsService implements OnModuleInit {
   }
 
   private truncateReminderLabel(value: string, maxLength: number) {
-    const normalized = value
-      .replace(/[，。、“”‘’：:！!？?；;,.]/g, '')
-      .trim();
+    const normalized = value.replace(/[，。、“”‘’：:！!？?；;,.]/g, '').trim();
     if (normalized.length <= maxLength) {
       return normalized;
     }
@@ -490,7 +493,10 @@ export class MomentsService implements OnModuleInit {
 
             const isComment = Math.random() < 0.4;
             if (isComment) {
-              if (char.id === REMINDER_CHARACTER_ID && post.authorType === 'user') {
+              if (
+                char.id === REMINDER_CHARACTER_ID &&
+                post.authorType === 'user'
+              ) {
                 const reminderComment =
                   await this.buildReminderCharacterCommentText(post);
                 if (reminderComment) {
@@ -509,11 +515,28 @@ export class MomentsService implements OnModuleInit {
               const profile = await this.characters.getProfile(char.id);
               if (!profile) return;
               const observation = await this.buildMomentAiObservation(post);
+              const threadContext =
+                await this.chatService.getDirectThreadContextForCharacter(
+                  char.id,
+                  { historyLimit: 12 },
+                );
+              const recentCommentContext =
+                await this.buildMomentRecentCommentContext(post.id);
               const reply = await this.ai.generateReply({
                 profile,
-                conversationHistory: [],
-                userMessage: `${post.authorName}发了一条朋友圈：${observation.summary}。用一句话自然地评论一下，不超过20字。`,
+                conversationHistory: threadContext.history,
+                userMessage: `${post.authorName}发了一条朋友圈：${observation.summary}。${
+                  recentCommentContext
+                    ? `最近评论区是：\n${recentCommentContext}\n`
+                    : ''
+                }像熟人路过时顺手留一句，别像审题或写观后感，不超过20字。`,
                 userMessageParts: observation.parts,
+                chatContext: {
+                  currentActivity: char.currentActivity,
+                  lastChatAt:
+                    threadContext.lastOwnerMessageAt ??
+                    threadContext.lastActivityAt,
+                },
                 usageContext: {
                   surface: 'app',
                   scene: 'moment_comment_generate',
@@ -573,12 +596,28 @@ export class MomentsService implements OnModuleInit {
           const profile = await this.characters.getProfile(char.id);
           if (!profile) return;
           const observation = await this.buildMomentAiObservation(post);
+          const threadContext =
+            await this.chatService.getDirectThreadContextForCharacter(char.id, {
+              historyLimit: 12,
+            });
+          const recentCommentContext =
+            await this.buildMomentRecentCommentContext(post.id);
 
           const reply = await this.ai.generateReply({
             profile,
-            conversationHistory: [],
-            userMessage: `${commenterName}在你的朋友圈评论了："${commentText}"，你的朋友圈内容是：${observation.summary}，回复一下，不超过20字。`,
+            conversationHistory: threadContext.history,
+            userMessage: `${commenterName}在你的朋友圈评论了：“${commentText}”。你的朋友圈内容是：${observation.summary}。${
+              recentCommentContext
+                ? `最近评论区是：\n${recentCommentContext}\n`
+                : ''
+            }像你平时回熟人的口气接一句，不超过20字。`,
             userMessageParts: observation.parts,
+            chatContext: {
+              currentActivity: char.currentActivity,
+              lastChatAt:
+                threadContext.lastOwnerMessageAt ??
+                threadContext.lastActivityAt,
+            },
             usageContext: {
               surface: 'app',
               scene: 'moment_comment_generate',
@@ -767,10 +806,7 @@ export class MomentsService implements OnModuleInit {
         visibleCharacters.map((character) => character.id),
       ),
       characterAvatarById: new Map(
-        visibleCharacters.map((character) => [
-          character.id,
-          character.avatar,
-        ]),
+        visibleCharacters.map((character) => [character.id, character.avatar]),
       ),
     };
   }
@@ -782,7 +818,9 @@ export class MomentsService implements OnModuleInit {
     avatarContext: MomentAvatarContext,
   ) {
     if (authorType === 'character' && authorId) {
-      return avatarContext.characterAvatarById.get(authorId) ?? currentAvatar ?? '';
+      return (
+        avatarContext.characterAvatarById.get(authorId) ?? currentAvatar ?? ''
+      );
     }
 
     if (
@@ -869,11 +907,15 @@ export class MomentsService implements OnModuleInit {
     );
 
     await Promise.all([
-      pendingPostUpdates.length > 0 ? this.postRepo.save(pendingPostUpdates) : null,
+      pendingPostUpdates.length > 0
+        ? this.postRepo.save(pendingPostUpdates)
+        : null,
       pendingCommentUpdates.length > 0
         ? this.commentRepo.save(pendingCommentUpdates)
         : null,
-      pendingLikeUpdates.length > 0 ? this.likeRepo.save(pendingLikeUpdates) : null,
+      pendingLikeUpdates.length > 0
+        ? this.likeRepo.save(pendingLikeUpdates)
+        : null,
     ]);
   }
 
@@ -991,10 +1033,8 @@ export class MomentsService implements OnModuleInit {
         throw new BadRequestException('视频朋友圈必须且只能包含 1 条视频。');
       }
 
-      if (
-        (media[0] as MomentVideoAsset).durationMs &&
-        (media[0] as MomentVideoAsset).durationMs! > 300000
-      ) {
+      const video = media[0];
+      if (video.durationMs && video.durationMs > 300000) {
         throw new BadRequestException('朋友圈视频时长不能超过 5 分钟。');
       }
       return;
@@ -1019,7 +1059,7 @@ export class MomentsService implements OnModuleInit {
     }
 
     try {
-      const parsed = JSON.parse(payload);
+      const parsed = JSON.parse(payload) as unknown;
       if (!Array.isArray(parsed)) {
         return [];
       }
@@ -1097,6 +1137,22 @@ export class MomentsService implements OnModuleInit {
         summary,
       parts: parts.length ? parts : undefined,
     };
+  }
+
+  private async buildMomentRecentCommentContext(postId: string) {
+    const recentComments = await this.commentRepo.find({
+      where: { postId },
+      order: { createdAt: 'DESC' },
+      take: 4,
+    });
+    if (!recentComments.length) {
+      return '';
+    }
+
+    return recentComments
+      .reverse()
+      .map((comment) => `- ${comment.authorName}：${comment.text.trim()}`)
+      .join('\n');
   }
 
   private async appendMomentTranscriptSummary(

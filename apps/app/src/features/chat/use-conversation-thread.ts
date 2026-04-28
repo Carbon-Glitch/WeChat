@@ -48,9 +48,11 @@ export function useConversationThread(conversationId: string) {
   const [typingState, setTypingState] = useState<{
     characterId: string;
     stage?: TypingPayload["stage"];
-  } | null>(
-    null,
-  );
+  } | null>(null);
+  const [deliveryPresence, setDeliveryPresence] = useState<{
+    characterId: string;
+    kind: "hesitation";
+  } | null>(null);
   const [socketError, setSocketError] = useState<string | null>(null);
   const [conversationTitle, setConversationTitle] = useState("Conversation");
   const [participants, setParticipants] = useState<string[]>([]);
@@ -69,6 +71,15 @@ export function useConversationThread(conversationId: string) {
     scrollHeight: number;
     scrollTop: number;
   } | null>(null);
+  const deliveryPresenceTimerRef = useRef<number | null>(null);
+
+  const clearDeliveryPresence = useEffectEvent(() => {
+    if (deliveryPresenceTimerRef.current !== null) {
+      window.clearTimeout(deliveryPresenceTimerRef.current);
+      deliveryPresenceTimerRef.current = null;
+    }
+    setDeliveryPresence(null);
+  });
 
   const messagesQuery = useQuery({
     queryKey: [
@@ -207,6 +218,7 @@ export function useConversationThread(conversationId: string) {
 
     setSocketError(null);
     setTypingState(null);
+    clearDeliveryPresence();
     joinConversationRoom({ conversationId });
     void markActiveConversationRead();
 
@@ -219,6 +231,7 @@ export function useConversationThread(conversationId: string) {
       }
 
       setSocketError(null);
+      clearDeliveryPresence();
       setMessages((current) => upsertIncomingDirectMessage(current, payload));
       syncActiveConversationMessage(payload);
       if (isReminderConversation) {
@@ -240,6 +253,7 @@ export function useConversationThread(conversationId: string) {
 
     const offTypingStart = onTypingStart((payload) => {
       if (payload.conversationId === conversationId) {
+        clearDeliveryPresence();
         setTypingState({
           characterId: payload.characterId,
           stage: payload.stage,
@@ -254,8 +268,26 @@ export function useConversationThread(conversationId: string) {
             return current;
           }
 
-          if (payload.stage && current.stage && payload.stage !== current.stage) {
+          if (
+            payload.stage &&
+            current.stage &&
+            payload.stage !== current.stage
+          ) {
             return current;
+          }
+
+          if (payload.stage === "hesitation") {
+            clearDeliveryPresence();
+            setDeliveryPresence({
+              characterId: payload.characterId,
+              kind: "hesitation",
+            });
+            deliveryPresenceTimerRef.current = window.setTimeout(() => {
+              setDeliveryPresence((presence) =>
+                presence?.characterId === payload.characterId ? null : presence,
+              );
+              deliveryPresenceTimerRef.current = null;
+            }, 1400);
           }
 
           return null;
@@ -313,6 +345,7 @@ export function useConversationThread(conversationId: string) {
     });
 
     return () => {
+      clearDeliveryPresence();
       offMessage();
       offTypingStart();
       offTypingStop();
@@ -323,6 +356,7 @@ export function useConversationThread(conversationId: string) {
     };
   }, [
     baseUrl,
+    clearDeliveryPresence,
     conversationId,
     invalidateReminderQueries,
     isReminderConversation,
@@ -694,6 +728,7 @@ export function useConversationThread(conversationId: string) {
     retryMessage,
     setSocketError,
     setText,
+    deliveryPresence,
     socketError,
     text,
     typingState,
