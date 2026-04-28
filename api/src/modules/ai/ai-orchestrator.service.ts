@@ -286,6 +286,8 @@ export class AiOrchestratorService {
     return new OpenAI({
       apiKey: input.apiKey,
       baseURL: this.normalizeProviderEndpoint(input.endpoint),
+      timeout: 60_000, // 60s timeout to prevent indefinite hangs
+      maxRetries: 2,
     });
   }
 
