@@ -1,13 +1,9 @@
 import {
   Blocks,
-  Gamepad2,
   BellDot,
   MoreHorizontal,
-  Newspaper,
-  PlaySquare,
   Search,
   Smartphone,
-  Star,
   UsersRound,
   MessageCircleMore,
   FolderOpen,
@@ -43,12 +39,8 @@ const desktopPrimaryNavIcons: Record<
 > = {
   "/tabs/chat": MessageCircleMore,
   "/tabs/contacts": UsersRound,
-  "/tabs/favorites": Star,
   "/tabs/moments": BellDot,
-  "/tabs/feed": Newspaper,
-  "/tabs/channels": PlaySquare,
   "/tabs/search": Search,
-  "/tabs/games": Gamepad2,
   "/tabs/mini-programs": Blocks,
 };
 

@@ -13,10 +13,7 @@ import {
 import {
   Blocks,
   ChevronRight,
-  Gamepad2,
   ImagePlus,
-  Newspaper,
-  PlaySquare,
   Sparkles,
   Users,
   Video,
@@ -68,26 +65,12 @@ const scenes = [
 ];
 
 type MobileDiscoverEntry = {
-  key:
-    | "moments"
-    | "encounter"
-    | "scene"
-    | "feed"
-    | "channels"
-    | "games"
-    | "miniPrograms";
+  key: "moments" | "encounter" | "scene" | "miniPrograms";
   label: string;
   badge: string;
   icon: typeof Users;
   iconClassName: string;
-  to:
-    | "/discover/moments"
-    | "/discover/encounter"
-    | "/discover/scene"
-    | "/discover/feed"
-    | "/discover/channels"
-    | "/discover/games"
-    | "/discover/mini-programs";
+  to: "/discover/moments" | "/discover/encounter" | "/discover/scene" | "/discover/mini-programs";
   buildSearch?: (context: {
     hash: string;
     pathname: string;
@@ -139,48 +122,9 @@ const socialDiscoverEntries: MobileDiscoverEntry[] = [
         returnHash: hash || undefined,
       }),
   },
-  {
-    key: "feed",
-    label: "广场动态",
-    badge: "公开",
-    icon: Newspaper,
-    iconClassName: "bg-[linear-gradient(135deg,#4f7cff,#2f5fe6)] text-white",
-    to: "/discover/feed",
-    buildHash: ({ hash, pathname }) =>
-      buildFeedRouteHash({
-        returnPath: pathname,
-        returnHash: hash || undefined,
-      }),
-  },
 ];
 
 const contentDiscoverEntries: MobileDiscoverEntry[] = [
-  {
-    key: "channels",
-    label: "视频号",
-    badge: "内容",
-    icon: PlaySquare,
-    iconClassName: "bg-[linear-gradient(135deg,#ff8a3d,#ff5f45)] text-white",
-    to: "/discover/channels",
-    buildHash: ({ hash, pathname }) =>
-      buildDesktopChannelsRouteHash({
-        returnPath: pathname,
-        returnHash: hash || undefined,
-      }),
-  },
-  {
-    key: "games",
-    label: "游戏",
-    badge: "娱乐",
-    icon: Gamepad2,
-    iconClassName: "bg-[linear-gradient(135deg,#1f6d42,#49a36e)] text-white",
-    to: "/discover/games",
-    buildSearch: ({ hash, pathname }) =>
-      buildMobileGamesRouteSearch({
-        returnPath: pathname,
-        returnHash: hash || undefined,
-      }),
-  },
   {
     key: "miniPrograms",
     label: "小程序",
@@ -828,7 +772,7 @@ export function DiscoverPage() {
             tone="muted"
             className="rounded-[11px] px-2.5 py-1.5 text-[11px] leading-[1.35rem] shadow-none"
           >
-            朋友圈、相遇、视频号和小程序都从这里继续打开。
+            朋友圈、相遇和小程序都从这里继续打开。
           </InlineNotice>
         </div>
 

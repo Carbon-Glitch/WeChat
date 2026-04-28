@@ -58,12 +58,6 @@ export const desktopPrimaryNavBindings: DesktopNavRouteBinding[] = [
     excludedMatches: ["/official-accounts/service/"],
   },
   {
-    label: "收藏",
-    shortLabel: "收藏",
-    to: "/tabs/favorites",
-    matches: ["/tabs/favorites", "/favorites", "/notes", "/desktop/note-window"],
-  },
-  {
     label: "朋友圈",
     shortLabel: "朋友圈",
     to: "/tabs/moments",
@@ -78,28 +72,10 @@ export const desktopPrimaryNavBindings: DesktopNavRouteBinding[] = [
     ],
   },
   {
-    label: "广场动态",
-    shortLabel: "广场",
-    to: "/tabs/feed",
-    matches: ["/tabs/feed", "/feed", "/discover/feed"],
-  },
-  {
-    label: "视频号",
-    shortLabel: "视频号",
-    to: "/tabs/channels",
-    matches: ["/tabs/channels", "/channels", "/discover/channels"],
-  },
-  {
     label: "搜一搜",
     shortLabel: "搜索",
     to: "/tabs/search",
     matches: ["/tabs/search", "/search"],
-  },
-  {
-    label: "游戏中心",
-    shortLabel: "游戏",
-    to: "/tabs/games",
-    matches: ["/tabs/games", "/games", "/discover/games"],
   },
   {
     label: "小程序面板",

@@ -435,18 +435,27 @@ const desktopFriendMomentsRoute = createRoute({
 const favoritesRoute = createRoute({
   getParentRoute: () => tabsRoute,
   path: "/favorites",
+  beforeLoad: () => {
+    throw redirect({ to: "/tabs/chat" });
+  },
   component: FavoritesPage,
 });
 
 const feedRoute = createRoute({
   getParentRoute: () => tabsRoute,
   path: "/feed",
+  beforeLoad: () => {
+    throw redirect({ to: "/tabs/discover" });
+  },
   component: FeedPage,
 });
 
 const channelsRoute = createRoute({
   getParentRoute: () => tabsRoute,
   path: "/channels",
+  beforeLoad: () => {
+    throw redirect({ to: "/tabs/discover" });
+  },
   component: ChannelsPage,
 });
 
@@ -466,6 +475,9 @@ const searchRoute = createRoute({
 const gamesRoute = createRoute({
   getParentRoute: () => tabsRoute,
   path: "/games",
+  beforeLoad: () => {
+    throw redirect({ to: "/tabs/discover" });
+  },
   component: GamesPage,
 });
 
@@ -734,21 +746,27 @@ const discoverSceneRoute = createRoute({
 const discoverFeedRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/discover/feed",
-  beforeLoad: requireWorldReady,
+  beforeLoad: () => {
+    throw redirect({ to: "/tabs/discover" });
+  },
   component: DiscoverFeedPage,
 });
 
 const discoverChannelsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/discover/channels",
-  beforeLoad: requireWorldReady,
+  beforeLoad: () => {
+    throw redirect({ to: "/tabs/discover" });
+  },
   component: DiscoverChannelsPage,
 });
 
 const discoverGamesRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/discover/games",
-  beforeLoad: requireWorldReady,
+  beforeLoad: () => {
+    throw redirect({ to: "/tabs/discover" });
+  },
   component: GamesPage,
 });
 
