@@ -263,12 +263,12 @@ export const DEFAULT_NEED_DISCOVERY_CONFIG: NeedDiscoveryConfig = {
 {
   "name": "必须是网名/昵称/艺名/ID，禁止中文人名格式（如'沈知遥'、'陈熙'、'苏晚'）。严格模仿以下示例风格：'霓虹废墟'、'K-117'、'薄荷糖'、'小夜'、'404NotFound'、'深海放映员'、'咸鱼酱'、'量子猫'、'Momo'、'不睡星人'",
   "realName": "后台真名，可以是中文人名或英文名，如：'林晓雨'、'Alex Chen'。可以和 name 相同",
-  "avatarEmoji": "一个emoji",
+  "avatarEmoji": "一个emoji占位即可，系统会自动生成头像图片",
   "relationship": "与用户的关系描述，有趣一点，10-20字",
   "relationshipType": "friend|family|expert|mentor|custom",
   "bio": "角色简介，2-3句话，要有信息量或悬念",
   "occupation": "表面职业",
-  "hiddenIdentity": "隐藏身份或秘密，没有就写\"无\"",
+  "hiddenIdentity": "隐藏身份或秘密，没有就写'无'",
   "background": "背景故事，3-5句话，可以有戏剧性",
   "motivation": "核心动机，一句话",
   "worldview": "世界观，一句话，要有这个人的味道",
@@ -309,6 +309,17 @@ export const DEFAULT_NEED_DISCOVERY_CONFIG: NeedDiscoveryConfig = {
   "socialLedger": {
     "unresolvedThreads": ["还没放下的事1"],
     "secrets": ["守着的秘密1"]
+  },
+  "visualProfile": {
+    "avatarKind": "photo|pet|object|anime|landscape|minimal",
+    "presentation": "feminine|masculine|androgynous|neutral",
+    "ageBand": "teen|young_adult|adult|mature",
+    "hairColor": "发色，简短",
+    "hairStyle": "发型，简短",
+    "outfitStyle": "穿搭风格，简短",
+    "vibeKeywords": ["气质关键词1", "气质关键词2"],
+    "notableFeatures": ["外观特征1", "外观特征2"],
+    "avatarPrompt": "用于生成真人感头像的简短视觉描述，1-2句话"
   }
 }`,
   },
@@ -363,6 +374,18 @@ export type NeedDiscoveryGeneratedSocialLedger = {
   secrets: string[];
 };
 
+export type NeedDiscoveryGeneratedVisualProfile = {
+  avatarKind: 'photo' | 'pet' | 'object' | 'anime' | 'landscape' | 'minimal';
+  presentation: 'feminine' | 'masculine' | 'androgynous' | 'neutral';
+  ageBand: 'teen' | 'young_adult' | 'adult' | 'mature';
+  hairColor: string;
+  hairStyle: string;
+  outfitStyle: string;
+  vibeKeywords: string[];
+  notableFeatures: string[];
+  avatarPrompt: string;
+};
+
 export type NeedDiscoveryGeneratedCharacterDraft = {
   name: string;
   realName: string;
@@ -402,6 +425,7 @@ export type NeedDiscoveryGeneratedCharacterDraft = {
   expressionPersonality: NeedDiscoveryGeneratedExpressionPersonality;
   growthArc: NeedDiscoveryGeneratedGrowthArc;
   socialLedger: NeedDiscoveryGeneratedSocialLedger;
+  visualProfile: NeedDiscoveryGeneratedVisualProfile;
 };
 
 export type NeedDiscoveryRunRequest = {

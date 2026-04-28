@@ -6,12 +6,13 @@ import { UserFeedInteractionEntity } from '../analytics/user-feed-interaction.en
 import { AiOrchestratorService } from '../ai/ai-orchestrator.service';
 import type { PersonalityProfile } from '../ai/ai.types';
 import { WorldOwnerService } from '../auth/world-owner.service';
-import {
-  type CharacterBlueprintRecipeValue,
-  type CharacterBlueprintSourceTypeValue,
-} from '../characters/character-blueprint.types';
+import { type CharacterBlueprintRecipeValue } from '../characters/character-blueprint.types';
 import { CharacterBlueprintService } from '../characters/character-blueprint.service';
 import { CharacterAvatarGenerationService } from '../characters/character-avatar-generation.service';
+import {
+  normalizeCharacterAvatarVisualProfile,
+  type CharacterAvatarSeedInput,
+} from '../characters/character-avatar.types';
 import { CharacterEntity } from '../characters/character.entity';
 import { CharactersService } from '../characters/characters.service';
 import { ConversationEntity } from '../chat/conversation.entity';
@@ -45,6 +46,7 @@ import type {
   NeedDiscoveryGeneratedExpressionPersonality,
   NeedDiscoveryGeneratedGrowthArc,
   NeedDiscoveryGeneratedSocialLedger,
+  NeedDiscoveryGeneratedVisualProfile,
   NeedDiscoveryNeedDraft,
   NeedDiscoveryOverview,
   NeedDiscoveryRunRequest,
@@ -950,29 +952,31 @@ export class NeedDiscoveryService {
     draft: NeedDiscoveryGeneratedCharacterDraft,
   ) {
     const characterId = `char_need_${randomUUID().slice(0, 12)}`;
-
-    // Generate avatar image before building recipe
-    const avatarUrl = await this.characterAvatarGeneration.generateAndSaveAvatar(
+    const avatarSeedInput = this.buildGeneratedCharacterAvatarSeedInput(
       characterId,
       draft,
+      'need_generated',
     );
+    const avatarResult =
+      await this.characterAvatarGeneration.ensureAvatar(avatarSeedInput);
 
-    // Override draft avatar with generated image URL (or fallback emoji)
+    // Override draft avatar with the locally cached default avatar route.
     const draftWithAvatar = {
       ...draft,
-      avatar: avatarUrl,
+      avatar: avatarResult.avatarUrl,
     };
 
     const recipe = buildRecipeFromGeneratedDraft(draftWithAvatar);
     const sourceKey = `need_generated:${candidate.id}:${need.needKey}`;
-    const character = await this.characterBlueprintService.createCharacterFromRecipe({
-      id: characterId,
-      sourceType: 'need_generated' as CharacterBlueprintSourceTypeValue,
-      sourceKey,
-      deletionPolicy: 'archive_allowed',
-      recipe,
-      dormantRuntime: true,
-    });
+    const character =
+      await this.characterBlueprintService.createCharacterFromRecipe({
+        id: characterId,
+        sourceType: 'need_generated',
+        sourceKey,
+        deletionPolicy: 'archive_allowed',
+        recipe,
+        dormantRuntime: true,
+      });
 
     // Post-process: inject AI-generated personality extensions into profile
     const profile = (character.profile ?? {}) as Partial<PersonalityProfile>;
@@ -991,10 +995,12 @@ export class NeedDiscoveryService {
         emojiUsage: 'occasional',
       },
       memorySummary: profile.memorySummary ?? '',
-      expressionPersonality: toProfileExpressionPersonality(draft.expressionPersonality),
+      expressionPersonality: toProfileExpressionPersonality(
+        draft.expressionPersonality,
+      ),
       growthArc: toProfileGrowthArc(draft.growthArc),
       socialLedger: toProfileSocialLedger(draft.socialLedger),
-    } as PersonalityProfile;
+    };
     if (draft.realName && draft.realName !== draft.name) {
       updatedProfile.identity = {
         realName: draft.realName,
@@ -1004,10 +1010,39 @@ export class NeedDiscoveryService {
         worldview: updatedProfile.identity?.worldview ?? '',
       };
     }
-    character.profile = updatedProfile as CharacterEntity['profile'];
+    character.profile = updatedProfile;
+    const upgradedAvatarUrl =
+      await this.characterAvatarGeneration.tryUpgradeAvatarToPreferredStyle(
+        avatarSeedInput,
+      );
+    if (upgradedAvatarUrl) {
+      character.avatar = upgradedAvatarUrl;
+    }
     await this.characterRepo.save(character);
 
     return character;
+  }
+
+  private buildGeneratedCharacterAvatarSeedInput(
+    characterId: string,
+    draft: NeedDiscoveryGeneratedCharacterDraft,
+    sourceType: CharacterAvatarSeedInput['sourceType'],
+  ): CharacterAvatarSeedInput {
+    return {
+      characterId,
+      name: draft.name,
+      relationship: draft.relationship,
+      relationshipType: draft.relationshipType,
+      sourceType,
+      expertDomains: draft.expertDomains,
+      occupation: draft.occupation,
+      background: draft.background,
+      motivation: draft.motivation,
+      worldview: draft.worldview,
+      emotionalTone: draft.emotionalTone,
+      hiddenIdentity: draft.hiddenIdentity,
+      visualProfile: draft.visualProfile,
+    };
   }
 
   private async buildStats(ownerId: string): Promise<NeedDiscoveryStats> {
@@ -1414,7 +1449,8 @@ function normalizeGeneratedCharacterDraft(
     normalizeText(raw.occupation) ||
     normalizeText(raw.relationship) ||
     `${need.relationshipLabel}`;
-  const avatarEmoji = normalizeAvatar(raw.avatarEmoji) || normalizeAvatar(raw.avatar);
+  const avatarEmoji =
+    normalizeAvatar(raw.avatarEmoji) || normalizeAvatar(raw.avatar);
   return {
     name: inferredName.slice(0, 24) || `新角色 ${need.needCategory}`,
     realName: normalizeText(raw.realName) || inferredName.slice(0, 24),
@@ -1449,7 +1485,8 @@ function normalizeGeneratedCharacterDraft(
     emojiUsage: normalizeEmojiUsage(raw.emojiUsage),
     quirks: normalizeStringList(raw.quirks),
     taboos: normalizeStringList(raw.taboos),
-    workStyle: normalizeText(raw.workStyle) || '先把问题说清楚，再接最关键的那一点。',
+    workStyle:
+      normalizeText(raw.workStyle) || '先把问题说清楚，再接最关键的那一点。',
     socialStyle: normalizeText(raw.socialStyle) || '自然、稳定、不过度热情。',
     coreLogic:
       normalizeText(raw.coreLogic) ||
@@ -1478,9 +1515,12 @@ function normalizeGeneratedCharacterDraft(
     feedFrequency: normalizeNumber(raw.feedFrequency, 0, 0, 3),
     activeHoursStart: normalizeNumber(raw.activeHoursStart, 9, 0, 23),
     activeHoursEnd: normalizeNumber(raw.activeHoursEnd, 23, 0, 23),
-    expressionPersonality: normalizeExpressionPersonality(raw.expressionPersonality),
+    expressionPersonality: normalizeExpressionPersonality(
+      raw.expressionPersonality,
+    ),
     growthArc: normalizeGrowthArc(raw.growthArc),
     socialLedger: normalizeSocialLedger(raw.socialLedger),
+    visualProfile: normalizeVisualProfile(raw.visualProfile),
   };
 }
 
@@ -1489,9 +1529,10 @@ function buildRecipeFromGeneratedDraft(
 ): CharacterBlueprintRecipeValue {
   const domains = draft.expertDomains.length ? draft.expertDomains : ['泛陪伴'];
   const coreMemoryBase = `${draft.name} 以 ${draft.relationship} 的身份加入用户世界。`;
-  const coreMemory = draft.hiddenIdentity && draft.hiddenIdentity !== '无'
-    ? `${coreMemoryBase}${draft.name} 有一个隐藏身份：${draft.hiddenIdentity}。这个秘密不能轻易暴露。`
-    : coreMemoryBase;
+  const coreMemory =
+    draft.hiddenIdentity && draft.hiddenIdentity !== '无'
+      ? `${coreMemoryBase}${draft.name} 有一个隐藏身份：${draft.hiddenIdentity}。这个秘密不能轻易暴露。`
+      : coreMemoryBase;
   return {
     identity: {
       name: draft.name,
@@ -1527,7 +1568,10 @@ function buildRecipeFromGeneratedDraft(
       workStyle: draft.workStyle,
       socialStyle: draft.socialStyle,
       taboos: draft.taboos.length > 0 ? draft.taboos : ['夸大承诺', '制造依赖'],
-      quirks: draft.quirks.length > 0 ? draft.quirks : ['说话会顺手把复杂问题压回最值得聊的一点'],
+      quirks:
+        draft.quirks.length > 0
+          ? draft.quirks
+          : ['说话会顺手把复杂问题压回最值得聊的一点'],
       coreDirective: draft.coreLogic,
       basePrompt: draft.coreLogic,
       systemPrompt: '',
@@ -1719,9 +1763,7 @@ function normalizeExpressionPersonality(
   };
 }
 
-function normalizeGrowthArc(
-  value: unknown,
-): NeedDiscoveryGeneratedGrowthArc {
+function normalizeGrowthArc(value: unknown): NeedDiscoveryGeneratedGrowthArc {
   const raw =
     typeof value === 'object' && value !== null
       ? (value as Record<string, unknown>)
@@ -1751,6 +1793,12 @@ function normalizeSocialLedger(
     unresolvedThreads: normalizeStringList(raw.unresolvedThreads),
     secrets: normalizeStringList(raw.secrets),
   };
+}
+
+function normalizeVisualProfile(
+  value: unknown,
+): NeedDiscoveryGeneratedVisualProfile {
+  return normalizeCharacterAvatarVisualProfile(value);
 }
 
 function addDays(date: Date, days: number) {

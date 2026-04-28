@@ -67,6 +67,17 @@ export type ShakeDiscoveryGeneratedCharacterDraft = {
   basePrompt: string;
   greeting: string;
   matchReason: string;
+  visualProfile: {
+    avatarKind: 'photo' | 'pet' | 'object' | 'anime' | 'landscape' | 'minimal';
+    presentation: 'feminine' | 'masculine' | 'androgynous' | 'neutral';
+    ageBand: 'teen' | 'young_adult' | 'adult' | 'mature';
+    hairColor: string;
+    hairStyle: string;
+    outfitStyle: string;
+    vibeKeywords: string[];
+    notableFeatures: string[];
+    avatarPrompt: string;
+  };
 };
 
 export type ShakeDiscoveryPreview = {
@@ -205,6 +216,17 @@ export const DEFAULT_SHAKE_DISCOVERY_CONFIG: ShakeDiscoveryConfig = {
   "memorySummary": "初始记忆摘要，一句话",
   "basePrompt": "角色核心扮演提示词，2-4 句话",
   "greeting": "第一次摇一摇见面时的话",
-  "matchReason": "为什么这次会遇见这个人"
+  "matchReason": "为什么这次会遇见这个人",
+  "visualProfile": {
+    "avatarKind": "photo|pet|object|anime|landscape|minimal",
+    "presentation": "feminine|masculine|androgynous|neutral",
+    "ageBand": "teen|young_adult|adult|mature",
+    "hairColor": "发色，简短",
+    "hairStyle": "发型，简短",
+    "outfitStyle": "穿搭风格，简短",
+    "vibeKeywords": ["气质关键词1", "气质关键词2"],
+    "notableFeatures": ["外观特征1", "外观特征2"],
+    "avatarPrompt": "用于生成真人感头像的简短视觉描述，1-2句话"
+  }
 }`,
 };

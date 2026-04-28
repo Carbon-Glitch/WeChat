@@ -468,7 +468,7 @@ export class ShakeDiscoveryService {
 
     if (session.generationResult) {
       const upgradedAvatarUrl =
-        await this.characterAvatarGeneration.tryUpgradeAvatarToPreferredImage(
+        await this.characterAvatarGeneration.tryUpgradeAvatarToPreferredStyle(
           this.buildGeneratedCharacterAvatarSeedInput(
             character.id,
             session.generationResult,
@@ -1100,20 +1100,6 @@ function expirePreviewSessions(
     }
   });
   return changed;
-}
-
-function dismissActivePreviewSessions(
-  sessions: ShakeDiscoverySessionRecord[],
-  now: Date,
-  reason: string,
-) {
-  sessions.forEach((item) => {
-    if (item.status === 'preview_ready') {
-      item.status = 'dismissed';
-      item.dismissReason = reason;
-      item.dismissedAt = now.toISOString();
-    }
-  });
 }
 
 function summarizeRecentShakeHistory(sessions: ShakeDiscoverySessionRecord[]) {

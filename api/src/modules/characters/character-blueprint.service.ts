@@ -6,7 +6,6 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type {
-  CharacterBlueprintAiGenerationTraceValue,
   CharacterBlueprintRecipeValue,
   CharacterBlueprintSourceTypeValue,
   CharacterFactoryFieldSourceContract,
@@ -20,6 +19,8 @@ import { CharacterEntity } from './character.entity';
 import { AiOrchestratorService } from '../ai/ai-orchestrator.service';
 import { PromptBuilderService } from '../ai/prompt-builder.service';
 import { buildDefaultPersonalityExtensions } from '../ai/npc-state-vector';
+import { CharacterAvatarGenerationService } from './character-avatar-generation.service';
+import { shouldAutoGenerateCharacterAvatar } from './character-avatar.types';
 
 type RevisionChangeSource =
   | 'publish'
@@ -584,10 +585,7 @@ function listDiffPaths(left: unknown, right: unknown, prefix = ''): string[] {
     return [prefix || 'root'];
   }
 
-  const keys = new Set([
-    ...Object.keys(left as Record<string, unknown>),
-    ...Object.keys(right as Record<string, unknown>),
-  ]);
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
 
   const result: string[] = [];
   for (const key of keys) {
@@ -675,6 +673,7 @@ export class CharacterBlueprintService {
     private readonly revisionRepo: Repository<CharacterBlueprintRevisionEntity>,
     private readonly ai: AiOrchestratorService,
     private readonly promptBuilder: PromptBuilderService,
+    private readonly characterAvatarGeneration: CharacterAvatarGenerationService,
   ) {}
 
   async getFactorySnapshot(
@@ -888,7 +887,9 @@ export class CharacterBlueprintService {
       blueprint.publishedRecipe ?? blueprint.draftRecipe,
     );
     const character = await this.getCharacterOrThrow(characterId);
-    await this.characterRepo.save(this.applyRecipeToCharacter(character, recipe));
+    await this.characterRepo.save(
+      this.applyRecipeToCharacter(character, recipe),
+    );
     return this.getCharacterOrThrow(characterId);
   }
 
@@ -910,6 +911,23 @@ export class CharacterBlueprintService {
     }
 
     const recipe = cloneRecipe(input.recipe);
+    if (shouldAutoGenerateCharacterAvatar(recipe.identity.avatar)) {
+      recipe.identity.avatar =
+        await this.characterAvatarGeneration.ensureDefaultAvatar({
+          characterId: input.id,
+          name: recipe.identity.name,
+          relationship: recipe.identity.relationship,
+          relationshipType: recipe.identity.relationshipType,
+          sourceType: input.sourceType,
+          sourceKey: input.sourceKey,
+          expertDomains: recipe.expertise.expertDomains,
+          occupation: recipe.identity.occupation,
+          background: recipe.identity.background,
+          motivation: recipe.identity.motivation,
+          worldview: recipe.identity.worldview,
+          emotionalTone: recipe.tone.emotionalTone,
+        });
+    }
     const nextCharacter = this.characterRepo.create({
       id: input.id,
       name: recipe.identity.name.trim(),
@@ -918,7 +936,9 @@ export class CharacterBlueprintService {
       relationshipType: recipe.identity.relationshipType.trim(),
       personality: undefined,
       bio: recipe.identity.bio.trim(),
-      isOnline: input.dormantRuntime ? false : recipe.publishMapping.initialOnline,
+      isOnline: input.dormantRuntime
+        ? false
+        : recipe.publishMapping.initialOnline,
       onlineMode: recipe.publishMapping.onlineModeDefault,
       sourceType: input.sourceType,
       sourceKey: input.sourceKey?.trim() || null,
@@ -930,7 +950,8 @@ export class CharacterBlueprintService {
       profile: {
         ...buildDefaultPersonalityExtensions({ intimacyLevel: 0 }),
       } as CharacterEntity['profile'],
-      activityFrequency: recipe.lifeStrategy.activityFrequency.trim() || 'normal',
+      activityFrequency:
+        recipe.lifeStrategy.activityFrequency.trim() || 'normal',
       momentsFrequency: recipe.lifeStrategy.momentsFrequency,
       feedFrequency: recipe.lifeStrategy.feedFrequency,
       activeHoursStart: recipe.lifeStrategy.activeHoursStart ?? undefined,
@@ -1218,7 +1239,9 @@ export class CharacterBlueprintService {
             : (currentProfile?.memory?.coreMemoryPrompt ?? ''),
       },
       realityLink:
-        recipe.realityLink === undefined ? normalized.realityLink ?? null : recipe.realityLink,
+        recipe.realityLink === undefined
+          ? (normalized.realityLink ?? null)
+          : recipe.realityLink,
     };
   }
 
@@ -1436,9 +1459,9 @@ export class CharacterBlueprintService {
       publishedRevisionId: blueprint.publishedRevisionId ?? null,
       publishedVersion: blueprint.publishedVersion ?? 0,
       lastAiGeneration: blueprint.lastAiGeneration
-        ? ({
+        ? {
             ...blueprint.lastAiGeneration,
-          } as CharacterBlueprintAiGenerationTraceValue)
+          }
         : null,
       createdAt: blueprint.createdAt.toISOString(),
       updatedAt: blueprint.updatedAt.toISOString(),
