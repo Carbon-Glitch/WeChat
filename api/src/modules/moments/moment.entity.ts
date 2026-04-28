@@ -1,5 +1,12 @@
 import { Entity, PrimaryColumn, Column, CreateDateColumn } from 'typeorm';
-import { MomentInteraction } from './moments.service';
+
+type LegacyMomentInteraction = {
+  characterId: string;
+  characterName: string;
+  type: 'like' | 'comment';
+  commentText?: string;
+  createdAt: Date;
+};
 
 @Entity('moments')
 export class MomentEntity {
@@ -22,7 +29,7 @@ export class MomentEntity {
   location?: string;
 
   @Column('simple-json')
-  interactions: MomentInteraction[];
+  interactions: LegacyMomentInteraction[];
 
   @CreateDateColumn()
   postedAt: Date;

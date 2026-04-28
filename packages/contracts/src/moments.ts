@@ -58,14 +58,6 @@ export interface MomentComment {
   createdAt: string;
 }
 
-export interface MomentInteraction {
-  characterId: string;
-  characterName: string;
-  type: "like" | "comment";
-  commentText?: string;
-  createdAt: string;
-}
-
 export interface Moment {
   id: string;
   authorId: string;
@@ -81,7 +73,6 @@ export interface Moment {
   commentCount: number;
   likes: MomentLike[];
   comments: MomentComment[];
-  interactions: MomentInteraction[];
 }
 
 export interface CreateUserMomentRequest {

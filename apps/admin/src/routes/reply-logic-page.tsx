@@ -803,9 +803,12 @@ export function ReplyLogicPage() {
                   <>
                     {characterDraft.profile.systemPrompt?.trim() ? (
                       <InlineNotice className="mt-4" tone="warning">
-                        当前已填写
-                        `systemPrompt`，真实回复时会直接覆盖结构化提示词拼装。你在下面改的身份、语气、边界字段，只有清空
-                        `systemPrompt` 后才会重新体现在最终提示词里。
+                        {characterDraft.profile.coreLogic?.trim() ||
+                        Object.values(
+                          characterDraft.profile.scenePrompts ?? {},
+                        ).some((value) => Boolean(value?.trim()))
+                          ? "当前已填写 `systemPrompt`，但这个角色已经切到新的 `coreLogic / scenePrompts` 链路；运行时不会再叠加这段旧提示词，它现在只作为迁移参考保留。"
+                          : "当前已填写 `systemPrompt`，这个角色仍会把它当作旧链路 fallback 使用。若要完全切到结构化提示词，请把内容迁到 `coreLogic / scenePrompts` 后再清空它。"}
                       </InlineNotice>
                     ) : null}
 

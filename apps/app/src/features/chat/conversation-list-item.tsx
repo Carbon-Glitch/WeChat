@@ -5,6 +5,7 @@ import { cn } from "@yinjie/ui";
 import { getConversations } from "@yinjie/contracts";
 import { AvatarChip } from "../../components/avatar-chip";
 import { useLocalChatMessageActionState } from "./local-chat-message-actions";
+import { canConversationBeMarkedUnread } from "./conversation-read-state";
 import {
   getConversationPreviewParts,
   getConversationVisibleLastMessage,
@@ -20,13 +21,6 @@ const SWIPE_ACTION_BUTTON_WIDTH = 68;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
-}
-
-export function canConversationBeMarkedUnread(conversation: ConversationListEntry) {
-  return (
-    conversation.unreadCount === 0 &&
-    conversation.lastMessage?.senderType === "character"
-  );
 }
 
 export function ConversationListItemLink({

@@ -161,11 +161,13 @@ export class PromptBuilderService {
     // 1. 底层逻辑（所有场景）：coreLogic 优先，fallback 到 coreDirective
     const coreLogic = (profile.coreLogic || profile.coreDirective)?.trim();
     const scenePrompt = profile.scenePrompts?.[scene]?.trim();
-    const legacySystemPrompt = this.resolveLegacySystemPrompt(profile, [
-      coreLogic,
-      scenePrompt,
-      profile.basePrompt,
-    ]);
+    const legacySystemPrompt = this.shouldUseLegacySystemPromptFallback(profile)
+      ? this.resolveLegacySystemPrompt(profile, [
+          coreLogic,
+          scenePrompt,
+          profile.basePrompt,
+        ])
+      : '';
     if (coreLogic) {
       parts.push(`<core_logic>\n${coreLogic}\n</core_logic>`);
     } else if (legacySystemPrompt) {
@@ -541,9 +543,13 @@ export class PromptBuilderService {
     if (chatHabits) {
       const habitDescs: string[] = [];
       if (chatHabits.retractProbability > 0.1)
-        habitDescs.push(`撤回概率 ${Math.round(chatHabits.retractProbability * 100)}%`);
+        habitDescs.push(
+          `撤回概率 ${Math.round(chatHabits.retractProbability * 100)}%`,
+        );
       if (chatHabits.burstSendProbability > 0.1)
-        habitDescs.push(`连发概率 ${Math.round(chatHabits.burstSendProbability * 100)}%`);
+        habitDescs.push(
+          `连发概率 ${Math.round(chatHabits.burstSendProbability * 100)}%`,
+        );
       if (chatHabits.editWithinSeconds > 0)
         habitDescs.push(`常在 ${chatHabits.editWithinSeconds} 秒内修改`);
       if (habitDescs.length) {
@@ -838,11 +844,15 @@ ${templates.behavioralGuideline}
       else styleParts.push('图文均衡');
       if (ms.visibilityDefault !== 'all') {
         styleParts.push(
-          ms.visibilityDefault === 'recent3days' ? '仅最近三天可见' : '仅自己可见',
+          ms.visibilityDefault === 'recent3days'
+            ? '仅最近三天可见'
+            : '仅自己可见',
         );
       }
       if (ms.deleteAfterSeconds && ms.deleteAfterSeconds > 0) {
-        styleParts.push(`常在 ${Math.round(ms.deleteAfterSeconds / 60)} 分钟后删除`);
+        styleParts.push(
+          `常在 ${Math.round(ms.deleteAfterSeconds / 60)} 分钟后删除`,
+        );
       }
       if (styleParts.length) {
         parts.push(
@@ -1075,6 +1085,29 @@ ${templates.behavioralGuideline}
     }
 
     return legacySystemPrompt;
+  }
+
+  private shouldUseLegacySystemPromptFallback(profile: PersonalityProfile) {
+    if (profile.coreLogic?.trim()) {
+      return false;
+    }
+
+    const scenePrompts = profile.scenePrompts;
+    if (!scenePrompts) {
+      return true;
+    }
+
+    const keys: SceneKey[] = [
+      'chat',
+      'moments_post',
+      'moments_comment',
+      'feed_post',
+      'channel_post',
+      'feed_comment',
+      'greeting',
+      'proactive',
+    ];
+    return !keys.some((key) => Boolean(scenePrompts[key]?.trim()));
   }
 
   private formatMomentAnchorPriority(

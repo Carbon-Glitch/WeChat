@@ -14,7 +14,6 @@ import { AiOrchestratorService } from '../ai/ai-orchestrator.service';
 import type { AiMessagePart } from '../ai/ai.types';
 import { REMINDER_CHARACTER_ID } from '../characters/reminder-character';
 import { CharactersService } from '../characters/characters.service';
-import { MomentEntity } from './moment.entity';
 import { MomentPostEntity } from './moment-post.entity';
 import { MomentCommentEntity } from './moment-comment.entity';
 import { MomentLikeEntity } from './moment-like.entity';
@@ -42,14 +41,6 @@ import {
   type MomentVideoAsset,
 } from './moment-media.types';
 
-export interface MomentInteraction {
-  characterId: string;
-  characterName: string;
-  type: 'like' | 'comment';
-  commentText?: string;
-  createdAt: Date;
-}
-
 export interface Moment {
   id: string;
   authorId: string;
@@ -65,8 +56,6 @@ export interface Moment {
   commentCount: number;
   likes: MomentLikeEntity[];
   comments: MomentCommentEntity[];
-  // legacy support
-  interactions: MomentInteraction[];
 }
 
 type MomentAvatarContext = {
@@ -84,6 +73,33 @@ function hashTextSeed(seed: string) {
   return hash;
 }
 
+function parseMomentSocialReplyPayload(payload?: string | null) {
+  if (!payload?.trim()) {
+    return {
+      commenterName: '',
+      commentText: '',
+    };
+  }
+
+  try {
+    const parsed = JSON.parse(payload) as {
+      commenterName?: unknown;
+      commentText?: unknown;
+    };
+    return {
+      commenterName:
+        typeof parsed.commenterName === 'string' ? parsed.commenterName : '',
+      commentText:
+        typeof parsed.commentText === 'string' ? parsed.commentText : '',
+    };
+  } catch {
+    return {
+      commenterName: '',
+      commentText: '',
+    };
+  }
+}
+
 @Injectable()
 export class MomentsService implements OnModuleInit {
   private readonly logger = new Logger(MomentsService.name);
@@ -97,8 +113,6 @@ export class MomentsService implements OnModuleInit {
     private readonly cyberAvatar: CyberAvatarService,
     private readonly reminderRuntime: ReminderRuntimeService,
     private readonly chatService: ChatService,
-    @InjectRepository(MomentEntity)
-    private momentRepo: Repository<MomentEntity>,
     @InjectRepository(MomentPostEntity)
     private postRepo: Repository<MomentPostEntity>,
     @InjectRepository(MomentCommentEntity)
@@ -621,21 +635,6 @@ export class MomentsService implements OnModuleInit {
       commentCount: serializedComments.length,
       likes: serializedLikes,
       comments: serializedComments,
-      interactions: [
-        ...serializedLikes.map((like) => ({
-          characterId: like.authorId,
-          characterName: like.authorName,
-          type: 'like' as const,
-          createdAt: like.createdAt,
-        })),
-        ...serializedComments.map((comment) => ({
-          characterId: comment.authorId,
-          characterName: comment.authorName,
-          type: 'comment' as const,
-          commentText: comment.text,
-          createdAt: comment.createdAt,
-        })),
-      ],
     };
   }
 
@@ -1158,10 +1157,7 @@ export class MomentsService implements OnModuleInit {
       }
 
       if (job.type === 'comment') {
-        if (
-          char.id === REMINDER_CHARACTER_ID &&
-          post.authorType === 'user'
-        ) {
+        if (char.id === REMINDER_CHARACTER_ID && post.authorType === 'user') {
           const reminderComment =
             await this.buildReminderCharacterCommentText(post);
           if (reminderComment) {
@@ -1184,8 +1180,9 @@ export class MomentsService implements OnModuleInit {
           await this.chatService.getDirectThreadContextForCharacter(char.id, {
             historyLimit: 12,
           });
-        const recentCommentContext =
-          await this.buildMomentRecentCommentContext(post.id);
+        const recentCommentContext = await this.buildMomentRecentCommentContext(
+          post.id,
+        );
         const reply = await this.ai.generateReply({
           profile,
           conversationHistory: threadContext.history,
@@ -1198,8 +1195,7 @@ export class MomentsService implements OnModuleInit {
           chatContext: {
             currentActivity: char.currentActivity,
             lastChatAt:
-              threadContext.lastOwnerMessageAt ??
-              threadContext.lastActivityAt,
+              threadContext.lastOwnerMessageAt ?? threadContext.lastActivityAt,
           },
           usageContext: {
             surface: 'app',
@@ -1223,7 +1219,9 @@ export class MomentsService implements OnModuleInit {
       }
 
       if (job.type === 'reply') {
-        const { commenterName, commentText } = JSON.parse(job.payload || '{}');
+        const { commenterName, commentText } = parseMomentSocialReplyPayload(
+          job.payload,
+        );
         const profile = await this.characters.getProfile(char.id);
         if (!profile) return;
         const observation = await this.buildMomentAiObservation(post);
@@ -1231,8 +1229,9 @@ export class MomentsService implements OnModuleInit {
           await this.chatService.getDirectThreadContextForCharacter(char.id, {
             historyLimit: 12,
           });
-        const recentCommentContext =
-          await this.buildMomentRecentCommentContext(post.id);
+        const recentCommentContext = await this.buildMomentRecentCommentContext(
+          post.id,
+        );
 
         const reply = await this.ai.generateReply({
           profile,
@@ -1246,8 +1245,7 @@ export class MomentsService implements OnModuleInit {
           chatContext: {
             currentActivity: char.currentActivity,
             lastChatAt:
-              threadContext.lastOwnerMessageAt ??
-              threadContext.lastActivityAt,
+              threadContext.lastOwnerMessageAt ?? threadContext.lastActivityAt,
           },
           usageContext: {
             surface: 'app',
@@ -1274,5 +1272,4 @@ export class MomentsService implements OnModuleInit {
       await this.socialJobRepo.delete({ id: jobId });
     }
   }
-
 }

@@ -65,6 +65,7 @@ import { SubscriptionInboxCard } from "../../../components/subscription-inbox-ca
 import { DesktopOfficialAccountsWorkspace } from "../official-accounts/desktop-official-accounts-workspace";
 import { DesktopSubscriptionWorkspace } from "../official-accounts/desktop-subscription-workspace";
 import { OfficialAccountServiceThread } from "../../official-accounts/service/official-account-service-thread";
+import { canConversationBeMarkedUnread } from "../../chat/conversation-read-state";
 import {
   buildChatReminderNavigation,
   formatReminderListTimestamp,
@@ -2754,13 +2755,6 @@ function isEditableKeyboardTarget(target: EventTarget | null) {
     target.closest(
       'input, textarea, [contenteditable="true"], [contenteditable=""], [role="textbox"]',
     ),
-  );
-}
-
-function canConversationBeMarkedUnread(conversation: ConversationListItem) {
-  return (
-    conversation.unreadCount === 0 &&
-    conversation.lastMessage?.senderType === "character"
   );
 }
 

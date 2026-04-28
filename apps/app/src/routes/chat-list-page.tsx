@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   getConversations,
   getOfficialAccountMessageEntries,
@@ -26,7 +26,6 @@ import {
 import {
   BellRing,
   Plus,
-  Pin,
   QrCode,
   Search,
   UserPlus,
@@ -74,9 +73,9 @@ import { normalizePathname } from "../lib/normalize-pathname";
 import { isPersistedGroupConversation } from "../lib/conversation-route";
 import { buildCreateGroupRouteHash } from "../lib/create-group-route-state";
 import { useAppRuntimeConfig } from "../runtime/runtime-config-store";
+import { canConversationBeMarkedUnread } from "../features/chat/conversation-read-state";
 import {
   ConversationListItemLink,
-  canConversationBeMarkedUnread,
   type ConversationListEntry,
 } from "../features/chat/conversation-list-item";
 
@@ -1108,5 +1107,3 @@ function MobileChatListStatusCard({
     </section>
   );
 }
-
-
