@@ -16,6 +16,7 @@ import { AiSpeechAssetsService } from '../ai/ai-speech-assets.service';
 import { ReplyLogicRulesService } from '../ai/reply-logic-rules.service';
 import { sanitizeAiText } from '../ai/ai-text-sanitizer';
 import {
+  AiKeyOverride,
   AiMessagePart,
   ChatBehaviorMode,
   ChatMessage,
@@ -172,6 +173,11 @@ type SendConversationResult = {
 type SendConversationOptions = {
   skipAssistantReply?: boolean;
 };
+
+type DelegatedReplySource =
+  | 'self_agent'
+  | 'action_runtime'
+  | 'reminder_runtime';
 
 type ConversationMessageListQuery = {
   limit?: number;
@@ -1029,7 +1035,48 @@ export class ChatService {
 
     let aiReplyResult: GenerateReplyResult | undefined;
     let assistantReplyText: string;
-    if (selfAgentResult.handled) {
+    const delegatedReplySource: DelegatedReplySource | null =
+      selfAgentResult.handled
+        ? 'self_agent'
+        : actionResult.handled
+          ? 'action_runtime'
+          : reminderResult.handled
+            ? 'reminder_runtime'
+            : null;
+    const delegatedReplyText =
+      delegatedReplySource === 'self_agent'
+        ? (selfAgentResult.responseText?.trim() ?? '')
+        : delegatedReplySource === 'action_runtime'
+          ? (actionResult.responseText?.trim() ?? '')
+          : delegatedReplySource === 'reminder_runtime'
+            ? (reminderResult.responseText?.trim() ?? '')
+            : '';
+    if (delegatedReplySource && delegatedReplyText) {
+      aiReplyResult = await this.generateExpressiveDelegatedReply({
+        profile,
+        conversationHistory: history,
+        userMessage: resolvedInput.promptText,
+        userMessageParts: resolvedInput.aiParts,
+        chatContext,
+        extraSystemPromptSections,
+        aiKeyOverride,
+        delegatedReplySource,
+        delegatedReplyText,
+        usageContext: {
+          surface: 'app',
+          scene: 'chat_reply_expression',
+          scopeType: 'conversation',
+          scopeId: convId,
+          scopeLabel: entity.title,
+          ownerId: owner.id,
+          characterId: charId,
+          characterName: profile.name,
+          conversationId: convId,
+        },
+      });
+      assistantReplyText = aiReplyResult?.text ?? delegatedReplyText;
+      await this.persistStructuredNpcStateDelta(charEntity, aiReplyResult);
+    } else if (selfAgentResult.handled) {
       assistantReplyText = selfAgentResult.responseText?.trim() ?? '';
     } else if (actionResult.handled) {
       assistantReplyText = actionResult.responseText?.trim() ?? '';
@@ -1305,6 +1352,85 @@ export class ChatService {
       stateUpdatedAt: new Date().toISOString(),
     };
     await this.characters.upsert(character);
+  }
+
+  private async generateExpressiveDelegatedReply(input: {
+    profile: CharacterEntity['profile'];
+    conversationHistory: ChatMessage[];
+    userMessage: string;
+    userMessageParts?: AiMessagePart[];
+    chatContext?: { currentActivity?: string; lastChatAt?: Date };
+    extraSystemPromptSections: string[];
+    aiKeyOverride?: AiKeyOverride;
+    usageContext: {
+      surface: 'app';
+      scene: string;
+      scopeType: 'conversation';
+      scopeId: string;
+      scopeLabel: string;
+      ownerId: string;
+      characterId: string;
+      characterName: string;
+      conversationId: string;
+    };
+    delegatedReplySource: DelegatedReplySource;
+    delegatedReplyText: string;
+  }): Promise<GenerateReplyResult | undefined> {
+    const delegatedReplyText = sanitizeAiText(input.delegatedReplyText).trim();
+    if (!delegatedReplyText) {
+      return undefined;
+    }
+
+    try {
+      return await this.ai.generateReply({
+        profile: input.profile,
+        conversationHistory: input.conversationHistory,
+        userMessage: input.userMessage,
+        userMessageParts: input.userMessageParts,
+        chatContext: input.chatContext,
+        extraSystemPromptSections: [
+          ...input.extraSystemPromptSections,
+          this.buildDelegatedReplyExpressionSection({
+            delegatedReplySource: input.delegatedReplySource,
+            delegatedReplyText,
+          }),
+        ],
+        aiKeyOverride: input.aiKeyOverride,
+        emptyTextFallback: delegatedReplyText,
+        usageContext: input.usageContext,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Delegated reply expression failed, falling back to raw handled reply: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return undefined;
+    }
+  }
+
+  private buildDelegatedReplyExpressionSection(input: {
+    delegatedReplySource: DelegatedReplySource;
+    delegatedReplyText: string;
+  }) {
+    const sourceLabel =
+      input.delegatedReplySource === 'self_agent'
+        ? 'self-agent'
+        : input.delegatedReplySource === 'action_runtime'
+          ? 'action-runtime'
+          : 'reminder-runtime';
+    return [
+      '<delegated_reply_expression>',
+      `这轮对话的事实结果已经由 ${sourceLabel} 决定，不要重新规划业务逻辑、动作或提醒解析。`,
+      '你现在只负责“怎么说”，不是“说什么事实”。',
+      '必须完整保留下方结果里的关键事实、问题、时间、状态和请求，不要遗漏，不要新增不存在的信息。',
+      '可以把它说得更像真人聊天：更口语、更有角色感、更自然地停顿或分条，但不要变成客服公告腔。',
+      '如果这是补充信息、确认请求、缺失字段追问或任务状态反馈，核心要求必须保留。',
+      '<delegated_reply_facts>',
+      input.delegatedReplyText,
+      '</delegated_reply_facts>',
+      '</delegated_reply_expression>',
+    ].join('\n');
   }
 
   private async planAssistantReplyModalities(input: {
