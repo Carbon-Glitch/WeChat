@@ -211,27 +211,22 @@ export class FeedService implements OnModuleInit {
         : await this.getVisibleChannelPosts(owner.id, section);
     const pagedPosts = paginate(postsForSection, page, limit);
 
-    const [
-      commentsPreviewMap,
-      ownerStateMap,
-      authors,
-      liveEntries,
-      sectionCounts,
-    ] = await Promise.all([
-      this.buildCommentsPreviewMap(
-        pagedPosts.map((post) => post.id),
-        owner.id,
-        avatarContext,
-      ),
-      this.buildOwnerStateMap(pagedPosts, owner.id),
-      this.buildChannelAuthorSummaries(
-        allVisiblePosts,
-        owner.id,
-        avatarContext,
-      ),
-      this.buildLiveEntries(allVisiblePosts, avatarContext),
-      this.buildChannelSectionCounts(allVisiblePosts, owner.id),
-    ]);
+    const liveEntries = this.buildLiveEntries(allVisiblePosts, avatarContext);
+    const [commentsPreviewMap, ownerStateMap, authors, sectionCounts] =
+      await Promise.all([
+        this.buildCommentsPreviewMap(
+          pagedPosts.map((post) => post.id),
+          owner.id,
+          avatarContext,
+        ),
+        this.buildOwnerStateMap(pagedPosts, owner.id),
+        this.buildChannelAuthorSummaries(
+          allVisiblePosts,
+          owner.id,
+          avatarContext,
+        ),
+        this.buildChannelSectionCounts(allVisiblePosts, owner.id),
+      ]);
 
     return {
       sections: (
@@ -1215,7 +1210,12 @@ export class FeedService implements OnModuleInit {
 
     return new Set(
       interactions
-        .map((item) => String(item.payload?.commentId ?? '').trim())
+        .map((item) => {
+          const commentId = item.payload?.commentId;
+          return typeof commentId === 'string' || typeof commentId === 'number'
+            ? String(commentId).trim()
+            : '';
+        })
         .filter((item) => item && commentIds.includes(item)),
     );
   }
@@ -1302,7 +1302,7 @@ export class FeedService implements OnModuleInit {
       .slice(0, 12);
   }
 
-  private async buildLiveEntries(
+  private buildLiveEntries(
     posts: FeedPostEntity[],
     avatarContext?: FeedAvatarContext,
   ) {
@@ -1635,7 +1635,7 @@ export class FeedService implements OnModuleInit {
         throw new BadRequestException('视频动态必须且只能包含 1 条视频。');
       }
 
-      const video = media[0] as MomentVideoAsset;
+      const video = media[0];
       if (video.durationMs && video.durationMs > MAX_FEED_VIDEO_DURATION_MS) {
         throw new BadRequestException('视频时长不能超过 5 分钟。');
       }
@@ -1663,7 +1663,7 @@ export class FeedService implements OnModuleInit {
     }
 
     try {
-      const parsed = JSON.parse(payload);
+      const parsed: unknown = JSON.parse(payload);
       if (!Array.isArray(parsed)) {
         return [];
       }
@@ -2075,7 +2075,7 @@ export class FeedService implements OnModuleInit {
       .createQueryBuilder('post')
       .where('post.surface = :surface', { surface: 'feed' })
       .andWhere('post.statsPayload LIKE :marker', {
-        marker: `%\"momentPostId\":\"${momentPostId}\"%`,
+        marker: `%"momentPostId":"${momentPostId}"%`,
       })
       .orderBy('post.createdAt', 'DESC')
       .getOne();
