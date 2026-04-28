@@ -468,9 +468,16 @@ function sortThreadMessages<
   }
 
   return [...deduped.values()].sort(
-    (left, right) =>
-      (parseTimestamp(left.createdAt) ?? 0) -
-      (parseTimestamp(right.createdAt) ?? 0),
+    (left, right) => {
+      const timestampDelta =
+        (parseTimestamp(left.createdAt) ?? 0) -
+        (parseTimestamp(right.createdAt) ?? 0);
+      if (timestampDelta !== 0) {
+        return timestampDelta;
+      }
+
+      return left.id.localeCompare(right.id);
+    },
   );
 }
 

@@ -161,4 +161,74 @@ describe('ChatGateway delivery orchestration', () => {
       'new_message',
     ]);
   });
+
+  it('preserves burst message order when emitting multiple replies', async () => {
+    jest.useFakeTimers();
+
+    const emittedTexts: string[] = [];
+    const server = {
+      to: jest.fn().mockImplementation(() => ({
+        emit: (event: string, payload?: Message) => {
+          if (event === 'new_message' && payload?.senderType === 'character') {
+            emittedTexts.push(payload.text);
+          }
+        },
+      })),
+    };
+    const chatService = {
+      sendMessageDetailed: jest.fn().mockResolvedValue({
+        messages: [
+          createReplyMessage({
+            id: 'msg_1',
+            text: '第一条',
+            createdAt: new Date('2026-04-27T12:00:00.000Z'),
+          }),
+          createReplyMessage({
+            id: 'msg_2',
+            text: '第二条',
+            createdAt: new Date('2026-04-27T12:00:00.001Z'),
+          }),
+          createReplyMessage({
+            id: 'msg_3',
+            text: '第三条',
+            createdAt: new Date('2026-04-27T12:00:00.002Z'),
+          }),
+        ],
+        replyBehavior: 'BURST',
+        replyDeliveryPlan: {
+          behavior: 'BURST',
+          emitReadReceipt: false,
+          readDelayMs: 0,
+          typingDurationMs: 0,
+          typing: {
+            enabled: true,
+            msPerChar: 1,
+            speedMultiplier: 1,
+            minMs: 1,
+            maxMs: 1,
+            stickerMs: 1,
+          },
+          followUpDelayMs: 1,
+        },
+        scheduledReplyArtifactJobIds: [],
+      }),
+      activateReplyArtifactJobs: jest.fn().mockResolvedValue(undefined),
+    } satisfies Partial<ChatService>;
+    const gateway = new ChatGateway(
+      chatService as unknown as ChatService,
+      {} as never,
+    );
+    gateway.server = server as never;
+
+    const promise = gateway['deliverConversationReply']('conv_1', 'char_1', {
+      conversationId: 'conv_1',
+      characterId: 'char_1',
+      text: '你好',
+    });
+
+    await jest.runAllTimersAsync();
+    await promise;
+
+    expect(emittedTexts).toEqual(['第一条', '第二条', '第三条']);
+  });
 });

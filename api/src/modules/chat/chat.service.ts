@@ -639,7 +639,7 @@ export class ChatService {
       const entities = (
         await this.msgRepo.find({
           where,
-          order: { createdAt: 'DESC' },
+          order: { createdAt: 'DESC', id: 'DESC' },
           take: limit,
         })
       ).reverse();
@@ -1277,8 +1277,17 @@ export class ChatService {
         ambientImagePrompt,
         replyFormatting: turnReplyGuidance.replyFormatting,
       });
-      const savedAiEntities = await this.msgRepo.save(
-        assistantReply.drafts.map((draft) => this.msgRepo.create(draft)),
+      const draftOrder = new Map(
+        assistantReply.drafts.map((draft, index) => [draft.id, index]),
+      );
+      const savedAiEntities = (
+        await this.msgRepo.save(
+          assistantReply.drafts.map((draft) => this.msgRepo.create(draft)),
+        )
+      ).sort(
+        (left, right) =>
+          (draftOrder.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+          (draftOrder.get(right.id) ?? Number.MAX_SAFE_INTEGER),
       );
       const latestAiEntity = savedAiEntities[savedAiEntities.length - 1];
       if (latestAiEntity) {
@@ -1581,6 +1590,7 @@ export class ChatService {
         | 'senderName'
         | 'type'
         | 'text'
+        | 'createdAt'
         | 'attachmentKind'
         | 'attachmentPayload'
       >
@@ -1597,10 +1607,21 @@ export class ChatService {
         | 'senderName'
         | 'type'
         | 'text'
+        | 'createdAt'
         | 'attachmentKind'
         | 'attachmentPayload'
       >
     > = [];
+    const burstBaseTimestampMs = Date.now();
+    let draftSequence = 0;
+    const nextAssistantDraftStamp = (kind: 'text' | 'sticker' | 'voice') => {
+      const timestampMs = burstBaseTimestampMs + draftSequence;
+      draftSequence += 1;
+      return {
+        id: `msg_${timestampMs}_ai_${kind}_${randomUUID().slice(0, 8)}`,
+        createdAt: new Date(timestampMs),
+      };
+    };
 
     const textParts = splitReplyTextsForDelivery({
       text: input.text,
@@ -1610,8 +1631,9 @@ export class ChatService {
     });
 
     for (let i = 0; i < textParts.length; i++) {
+      const draftStamp = nextAssistantDraftStamp('text');
       drafts.push({
-        id: `msg_${Date.now()}_ai_text_${randomUUID().slice(0, 8)}`,
+        ...draftStamp,
         conversationId: input.conversationId,
         senderType: 'character' as const,
         senderId: input.characterId,
@@ -1623,8 +1645,9 @@ export class ChatService {
       });
     }
     if (input.supplementalSticker?.kind === 'sticker') {
+      const draftStamp = nextAssistantDraftStamp('sticker');
       drafts.push({
-        id: `msg_${Date.now()}_ai_sticker_${randomUUID().slice(0, 8)}`,
+        ...draftStamp,
         conversationId: input.conversationId,
         senderType: 'character' as const,
         senderId: input.characterId,
@@ -1679,8 +1702,9 @@ export class ChatService {
         durationMs: synthesized.durationMs,
         transcriptText: input.text,
       };
+      const draftStamp = nextAssistantDraftStamp('voice');
       drafts.push({
-        id: `msg_${Date.now()}_ai_voice_${randomUUID().slice(0, 8)}`,
+        ...draftStamp,
         conversationId: input.conversationId,
         senderType: 'character' as const,
         senderId: input.characterId,
@@ -1830,7 +1854,7 @@ export class ChatService {
         conversation.id,
         this.getVisibleMessageCutoff(conversation),
       ),
-      order: { createdAt: 'ASC' },
+      order: { createdAt: 'ASC', id: 'ASC' },
     });
     const rebuiltHistory: ChatMessage[] = [];
     for (const message of allMsgs) {
@@ -1909,7 +1933,7 @@ export class ChatService {
         conversation.id,
         this.getVisibleMessageCutoff(conversation),
       ),
-      order: { createdAt: 'ASC' },
+      order: { createdAt: 'ASC', id: 'ASC' },
     });
   }
 
