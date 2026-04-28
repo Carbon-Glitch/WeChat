@@ -11,6 +11,11 @@ import { AiOrchestratorService } from '../ai/ai-orchestrator.service';
 import { CyberAvatarService } from '../cyber-avatar/cyber-avatar.service';
 import { WorldOwnerService } from '../auth/world-owner.service';
 import { CharacterBlueprintService } from '../characters/character-blueprint.service';
+import { CharacterAvatarGenerationService } from '../characters/character-avatar-generation.service';
+import {
+  normalizeCharacterAvatarVisualProfile,
+  type CharacterAvatarSeedInput,
+} from '../characters/character-avatar.types';
 import type { CharacterBlueprintRecipeValue } from '../characters/character-blueprint.types';
 import { CharacterEntity } from '../characters/character.entity';
 import { SystemConfigService } from '../config/config.service';
@@ -81,6 +86,7 @@ export class ShakeDiscoveryService {
     private readonly favoritesService: FavoritesService,
     private readonly searchActivityService: SearchActivityService,
     private readonly characterBlueprintService: CharacterBlueprintService,
+    private readonly characterAvatarGeneration: CharacterAvatarGenerationService,
     private readonly socialService: SocialService,
   ) {}
 
@@ -286,6 +292,17 @@ export class ShakeDiscoveryService {
         return null;
       }
 
+      const previewCharacterId = buildShakeCharacterId(sessionId);
+      const avatarSeedInput = this.buildGeneratedCharacterAvatarSeedInput(
+        previewCharacterId,
+        generated,
+      );
+      const avatarResult =
+        await this.characterAvatarGeneration.ensureAvatar(avatarSeedInput);
+      generated = {
+        ...generated,
+        avatar: avatarResult.avatarUrl,
+      };
       const recipeDraft = buildRecipeFromGeneratedDraft(generated);
       const expiresAt = new Date(
         now.getTime() + config.sessionExpiryMinutes * 60 * 1000,
@@ -449,6 +466,24 @@ export class ShakeDiscoveryService {
       throw new BadRequestException('当前摇一摇结果无法创建对应角色。');
     }
 
+    if (session.generationResult) {
+      const upgradedAvatarUrl =
+        await this.characterAvatarGeneration.tryUpgradeAvatarToPreferredImage(
+          this.buildGeneratedCharacterAvatarSeedInput(
+            character.id,
+            session.generationResult,
+          ),
+        );
+      if (upgradedAvatarUrl && upgradedAvatarUrl !== character.avatar) {
+        character.avatar = upgradedAvatarUrl;
+        await this.characterRepo.save(character);
+        session.character.avatar = upgradedAvatarUrl;
+        if (session.generationResult) {
+          session.generationResult.avatar = upgradedAvatarUrl;
+        }
+      }
+    }
+
     if (session.characterId !== character.id) {
       session.characterId = character.id;
       await this.writeSessions(owner.id, sessions);
@@ -489,6 +524,26 @@ export class ShakeDiscoveryService {
       this.characterRepo.findOneBy({ sourceKey }),
     ]);
     return byId ?? bySourceKey ?? null;
+  }
+
+  private buildGeneratedCharacterAvatarSeedInput(
+    characterId: string,
+    draft: ShakeDiscoveryGeneratedCharacterDraft,
+  ): CharacterAvatarSeedInput {
+    return {
+      characterId,
+      name: draft.name,
+      relationship: draft.relationship,
+      relationshipType: draft.relationshipType,
+      sourceType: 'shake_generated',
+      expertDomains: draft.expertDomains,
+      occupation: draft.occupation,
+      background: draft.background,
+      motivation: draft.motivation,
+      worldview: draft.worldview,
+      emotionalTone: draft.emotionalTone,
+      visualProfile: draft.visualProfile,
+    };
   }
 
   private async getConfig(): Promise<ShakeDiscoveryConfig> {
@@ -1380,6 +1435,7 @@ function normalizeGeneratedCharacterDraft(
       sanitizeText(raw.matchReason) ||
       direction.whyNow ||
       '这次相遇和你最近的状态有一点巧合的呼应。',
+    visualProfile: normalizeCharacterAvatarVisualProfile(raw.visualProfile),
   };
 }
 

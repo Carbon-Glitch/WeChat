@@ -6,6 +6,7 @@ import {
 } from './ai.types';
 import { buildNaturalDialogueGuideline } from './prompt-naturalness';
 import { buildNpcStatePromptSection } from './npc-state-vector';
+import { buildInnerStateNarrative } from './npc-inner-state-narrative';
 import { ReplyLogicRulesService } from './reply-logic-rules.service';
 import { WorldService } from '../world/world.service';
 import type {
@@ -216,6 +217,9 @@ export class PromptBuilderService {
     }
 
     if (scene === 'chat') {
+      // 先注入叙事层（角色代入），再注入数据层（状态控制）
+      const innerState = buildInnerStateNarrative(profile);
+      if (innerState) parts.push(innerState);
       parts.push(buildNpcStatePromptSection(profile));
     }
 
@@ -273,6 +277,7 @@ export class PromptBuilderService {
       ...sections
         .filter((section) => section.active)
         .map((section) => section.content),
+      buildInnerStateNarrative(profile),
       buildNpcStatePromptSection(profile),
       '</system_prompt>',
     ].filter(Boolean);
