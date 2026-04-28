@@ -6,6 +6,7 @@ import { MomentEntity } from './moment.entity';
 import { MomentPostEntity } from './moment-post.entity';
 import { MomentCommentEntity } from './moment-comment.entity';
 import { MomentLikeEntity } from './moment-like.entity';
+import { MomentSocialJobEntity } from './moment-social-job.entity';
 import { AiModule } from '../ai/ai.module';
 import { CharactersModule } from '../characters/characters.module';
 import { AuthModule } from '../auth/auth.module';
@@ -22,6 +23,7 @@ import { ChatModule } from '../chat/chat.module';
       MomentPostEntity,
       MomentCommentEntity,
       MomentLikeEntity,
+      MomentSocialJobEntity,
     ]),
     forwardRef(() => AiModule),
     CharactersModule,

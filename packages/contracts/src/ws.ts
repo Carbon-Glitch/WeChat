@@ -36,6 +36,7 @@ export type SendMessagePayload =
       characterId: string;
       type?: "text";
       text: string;
+      clientMessageId?: string;
     }
   | {
       conversationId: string;
@@ -48,6 +49,7 @@ export type SendMessagePayload =
         stickerId: string;
       };
       attachment?: StickerAttachment;
+      clientMessageId?: string;
     }
   | {
       conversationId: string;
@@ -55,6 +57,7 @@ export type SendMessagePayload =
       type: "image";
       text?: string;
       attachment: ImageAttachment;
+      clientMessageId?: string;
     }
   | {
       conversationId: string;
@@ -62,6 +65,7 @@ export type SendMessagePayload =
       type: "file";
       text?: string;
       attachment: FileAttachment;
+      clientMessageId?: string;
     }
   | {
       conversationId: string;
@@ -69,6 +73,7 @@ export type SendMessagePayload =
       type: "voice";
       text?: string;
       attachment: VoiceAttachment;
+      clientMessageId?: string;
     }
   | {
       conversationId: string;
@@ -76,6 +81,7 @@ export type SendMessagePayload =
       type: "contact_card";
       text?: string;
       attachment: ContactCardAttachment;
+      clientMessageId?: string;
     }
   | {
       conversationId: string;
@@ -83,6 +89,7 @@ export type SendMessagePayload =
       type: "location_card";
       text?: string;
       attachment: LocationCardAttachment;
+      clientMessageId?: string;
     }
   | {
       conversationId: string;
@@ -90,6 +97,7 @@ export type SendMessagePayload =
       type: "note_card";
       text?: string;
       attachment: NoteCardAttachment;
+      clientMessageId?: string;
     };
 
 export interface TypingPayload {

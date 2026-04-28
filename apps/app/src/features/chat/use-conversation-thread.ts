@@ -31,6 +31,8 @@ import {
   onConversationUpdated,
   onMessageRead,
   onMessageRetracted,
+  onSocketDisconnect,
+  onSocketReconnect,
   onTypingStart,
   onTypingStop,
 } from "../../lib/socket";
@@ -72,6 +74,10 @@ export function useConversationThread(conversationId: string) {
     scrollTop: number;
   } | null>(null);
   const deliveryPresenceTimerRef = useRef<number | null>(null);
+  const pendingMessageTimeoutsRef = useRef<
+    Map<string, number>
+  >(new Map());
+  const MESSAGE_ACK_TIMEOUT_MS = 10_000;
 
   const clearDeliveryPresence = useEffectEvent(() => {
     if (deliveryPresenceTimerRef.current !== null) {
@@ -344,6 +350,15 @@ export function useConversationThread(conversationId: string) {
       setSocketError(message);
     });
 
+    const offDisconnect = onSocketDisconnect(() => {
+      setMessages((current) => markThreadMessagesFailed(current));
+      setSocketError("连接已断开，消息可能未送达");
+    });
+
+    const offReconnect = onSocketReconnect(() => {
+      setSocketError(null);
+    });
+
     return () => {
       clearDeliveryPresence();
       offMessage();
@@ -353,6 +368,12 @@ export function useConversationThread(conversationId: string) {
       offMessageRetracted();
       offConversationUpdated();
       offError();
+      offDisconnect();
+      offReconnect();
+      for (const timeoutId of pendingMessageTimeoutsRef.current.values()) {
+        window.clearTimeout(timeoutId);
+      }
+      pendingMessageTimeoutsRef.current.clear();
     };
   }, [
     baseUrl,
@@ -414,21 +435,66 @@ export function useConversationThread(conversationId: string) {
         return;
       }
 
+      // Generate or reuse clientMessageId for idempotency
+      let clientMessageId = input.payload.clientMessageId;
+      if (!clientMessageId && input.retryMessageId) {
+        const failedMessage = messages.find(
+          (m) => m.id === input.retryMessageId && m.localStatus === "failed",
+        );
+        clientMessageId = failedMessage?.clientMessageId;
+      }
+      if (!clientMessageId) {
+        clientMessageId = crypto.randomUUID();
+      }
+      const payload: SendMessagePayload = {
+        ...input.payload,
+        clientMessageId,
+      } as SendMessagePayload;
+
       setSocketError(null);
-      emitChatMessage(input.payload);
+      emitChatMessage(payload);
+
+      const optimisticId = input.retryMessageId
+        ? input.retryMessageId
+        : `local_${Date.now()}`;
+
+      // Clear any previous timeout for this message (retry case)
+      const existingTimeout = pendingMessageTimeoutsRef.current.get(optimisticId);
+      if (existingTimeout) {
+        window.clearTimeout(existingTimeout);
+        pendingMessageTimeoutsRef.current.delete(optimisticId);
+      }
+
       setMessages((current) =>
         input.retryMessageId
           ? markThreadMessageSending(current, input.retryMessageId)
           : [
               ...current,
-              buildOptimisticDirectMessage({
-                payload: input.payload,
-                ownerId,
-                senderName: username ?? "You",
-              }),
+              {
+                ...buildOptimisticDirectMessage({
+                  payload,
+                  ownerId,
+                  senderName: username ?? "You",
+                }),
+                id: optimisticId,
+              },
             ],
       );
-      if (!input.retryMessageId && input.payload.type !== "sticker") {
+
+      // Set ACK timeout: if no server echo within 10s, mark as failed
+      const timeoutId = window.setTimeout(() => {
+        pendingMessageTimeoutsRef.current.delete(optimisticId);
+        setMessages((current) => {
+          const target = current.find(
+            (m) => m.id === optimisticId && m.localStatus === "sending",
+          );
+          if (!target) return current;
+          return markThreadMessagesFailed(current, [optimisticId]);
+        });
+      }, MESSAGE_ACK_TIMEOUT_MS);
+      pendingMessageTimeoutsRef.current.set(optimisticId, timeoutId);
+
+      if (!input.retryMessageId && payload.type !== "sticker") {
         setText("");
       }
     },

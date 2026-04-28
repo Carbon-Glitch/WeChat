@@ -13,6 +13,7 @@ export type ChatLocalMessageStatus = "sending" | "failed";
 type ChatLocalMessageState = {
   localStatus?: ChatLocalMessageStatus;
   readAt?: string;
+  clientMessageId?: string;
 };
 
 type ThreadMessageLike = {
@@ -72,6 +73,7 @@ export function buildOptimisticDirectMessage(input: {
           },
       createdAt,
       localStatus: "sending",
+      clientMessageId: payload.clientMessageId,
     };
   }
 
@@ -96,6 +98,7 @@ export function buildOptimisticDirectMessage(input: {
       attachment: payload.attachment,
       createdAt,
       localStatus: "sending",
+      clientMessageId: payload.clientMessageId,
     };
   }
 
@@ -109,6 +112,7 @@ export function buildOptimisticDirectMessage(input: {
     text: payload.text,
     createdAt,
     localStatus: "sending",
+    clientMessageId: payload.clientMessageId,
   };
 }
 
@@ -238,6 +242,7 @@ export function buildDirectRetryPayload(input: {
         stickerId: message.attachment.stickerId,
       },
       attachment: message.attachment,
+      clientMessageId: message.clientMessageId,
     };
   }
 
@@ -248,6 +253,7 @@ export function buildDirectRetryPayload(input: {
       type: "image",
       text: normalizeRetryText(message),
       attachment: message.attachment,
+      clientMessageId: message.clientMessageId,
     };
   }
 
@@ -258,6 +264,7 @@ export function buildDirectRetryPayload(input: {
       type: "file",
       text: normalizeRetryText(message),
       attachment: message.attachment,
+      clientMessageId: message.clientMessageId,
     };
   }
 
@@ -268,6 +275,7 @@ export function buildDirectRetryPayload(input: {
       type: "voice",
       text: normalizeRetryText(message),
       attachment: message.attachment,
+      clientMessageId: message.clientMessageId,
     };
   }
 
@@ -281,6 +289,7 @@ export function buildDirectRetryPayload(input: {
       type: "contact_card",
       text: normalizeRetryText(message),
       attachment: message.attachment,
+      clientMessageId: message.clientMessageId,
     };
   }
 
@@ -294,6 +303,7 @@ export function buildDirectRetryPayload(input: {
       type: "location_card",
       text: normalizeRetryText(message),
       attachment: message.attachment,
+      clientMessageId: message.clientMessageId,
     };
   }
 
@@ -304,6 +314,7 @@ export function buildDirectRetryPayload(input: {
       type: "note_card",
       text: normalizeRetryText(message),
       attachment: message.attachment,
+      clientMessageId: message.clientMessageId,
     };
   }
 
@@ -317,6 +328,7 @@ export function buildDirectRetryPayload(input: {
       conversationId: message.conversationId,
       characterId,
       text: nextText,
+      clientMessageId: message.clientMessageId,
     };
   }
 

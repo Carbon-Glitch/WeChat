@@ -9,7 +9,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { MoreThan, Repository } from 'typeorm';
 import { AiOrchestratorService } from '../ai/ai-orchestrator.service';
 import type { AiMessagePart } from '../ai/ai.types';
 import { REMINDER_CHARACTER_ID } from '../characters/reminder-character';
@@ -18,6 +18,7 @@ import { MomentEntity } from './moment.entity';
 import { MomentPostEntity } from './moment-post.entity';
 import { MomentCommentEntity } from './moment-comment.entity';
 import { MomentLikeEntity } from './moment-like.entity';
+import { MomentSocialJobEntity } from './moment-social-job.entity';
 import { WorldOwnerService } from '../auth/world-owner.service';
 import { SocialService } from '../social/social.service';
 import { FeedService } from '../feed/feed.service';
@@ -104,10 +105,13 @@ export class MomentsService implements OnModuleInit {
     private commentRepo: Repository<MomentCommentEntity>,
     @InjectRepository(MomentLikeEntity)
     private likeRepo: Repository<MomentLikeEntity>,
+    @InjectRepository(MomentSocialJobEntity)
+    private socialJobRepo: Repository<MomentSocialJobEntity>,
   ) {}
 
   async onModuleInit() {
     await this.backfillMomentAuthorAvatars();
+    await this.rehydrateSocialJobs();
   }
 
   async createUserMoment(input: CreateMomentInput): Promise<Moment> {
@@ -463,114 +467,36 @@ export class MomentsService implements OnModuleInit {
         character.id !== post.authorId && visibleCharacterIds.has(character.id),
     );
 
-    allChars.forEach((char, i) => {
+    for (let i = 0; i < allChars.length; i++) {
+      const char = allChars[i];
       const freq = char.activityFrequency ?? 'normal';
       const interactChance = freq === 'high' ? 0.6 : freq === 'low' ? 0.2 : 0.4;
-      if (Math.random() > interactChance) return;
+      if (Math.random() > interactChance) continue;
 
-      // Delay based on activity frequency
       const baseDelay =
         freq === 'high'
-          ? 2 * 60 * 1000 // 2 min
+          ? 2 * 60 * 1000
           : freq === 'low'
-            ? 2 * 60 * 60 * 1000 // 2 hours
-            : 15 * 60 * 1000; // 15 min
+            ? 2 * 60 * 60 * 1000
+            : 15 * 60 * 1000;
 
       const delay = baseDelay + Math.random() * baseDelay + i * 3000;
+      const scheduledAt = new Date(Date.now() + delay);
+      const isComment = Math.random() < 0.4;
+
+      const job = this.socialJobRepo.create({
+        id: `msj_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 7)}`,
+        postId: post.id,
+        characterId: char.id,
+        type: isComment ? 'comment' : 'like',
+        scheduledAt,
+      });
+      await this.socialJobRepo.save(job);
 
       setTimeout(() => {
-        void (async () => {
-          try {
-            if (!(await this.isCharacterVisibleToOwner(char.id))) {
-              return;
-            }
-            if (
-              post.authorType === 'character' &&
-              !(await this.isCharacterVisibleToOwner(post.authorId))
-            ) {
-              return;
-            }
-
-            const isComment = Math.random() < 0.4;
-            if (isComment) {
-              if (
-                char.id === REMINDER_CHARACTER_ID &&
-                post.authorType === 'user'
-              ) {
-                const reminderComment =
-                  await this.buildReminderCharacterCommentText(post);
-                if (reminderComment) {
-                  await this.addComment(
-                    post.id,
-                    char.id,
-                    char.name,
-                    char.avatar,
-                    reminderComment,
-                    'character',
-                  );
-                  return;
-                }
-              }
-
-              const profile = await this.characters.getProfile(char.id);
-              if (!profile) return;
-              const observation = await this.buildMomentAiObservation(post);
-              const threadContext =
-                await this.chatService.getDirectThreadContextForCharacter(
-                  char.id,
-                  { historyLimit: 12 },
-                );
-              const recentCommentContext =
-                await this.buildMomentRecentCommentContext(post.id);
-              const reply = await this.ai.generateReply({
-                profile,
-                conversationHistory: threadContext.history,
-                userMessage: `${post.authorName}发了一条朋友圈：${observation.summary}。${
-                  recentCommentContext
-                    ? `最近评论区是：\n${recentCommentContext}\n`
-                    : ''
-                }像熟人路过时顺手留一句，别像审题或写观后感，不超过20字。`,
-                userMessageParts: observation.parts,
-                chatContext: {
-                  currentActivity: char.currentActivity,
-                  lastChatAt:
-                    threadContext.lastOwnerMessageAt ??
-                    threadContext.lastActivityAt,
-                },
-                usageContext: {
-                  surface: 'app',
-                  scene: 'moment_comment_generate',
-                  scopeType: 'character',
-                  scopeId: char.id,
-                  scopeLabel: char.name,
-                  characterId: char.id,
-                  characterName: char.name,
-                },
-              });
-              await this.addComment(
-                post.id,
-                char.id,
-                char.name,
-                char.avatar,
-                reply.text,
-                'character',
-              );
-              return;
-            }
-
-            await this.toggleLike(
-              post.id,
-              char.id,
-              char.name,
-              char.avatar,
-              'character',
-            );
-          } catch {
-            // ignore
-          }
-        })();
+        void this.executeSocialJob(job.id);
       }, delay);
-    });
+    }
   }
 
   private async scheduleAiCommentReplies(
@@ -586,60 +512,19 @@ export class MomentsService implements OnModuleInit {
     if (!char) return;
 
     const delay = 30000 + Math.random() * 60000; // 30s - 90s
+    const scheduledAt = new Date(Date.now() + delay);
+    const job = this.socialJobRepo.create({
+      id: `msj_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      postId,
+      characterId: char.id,
+      type: 'reply',
+      scheduledAt,
+      payload: JSON.stringify({ commenterName, commentText }),
+    });
+    await this.socialJobRepo.save(job);
+
     setTimeout(() => {
-      void (async () => {
-        try {
-          if (!(await this.isCharacterVisibleToOwner(char.id))) {
-            return;
-          }
-
-          const profile = await this.characters.getProfile(char.id);
-          if (!profile) return;
-          const observation = await this.buildMomentAiObservation(post);
-          const threadContext =
-            await this.chatService.getDirectThreadContextForCharacter(char.id, {
-              historyLimit: 12,
-            });
-          const recentCommentContext =
-            await this.buildMomentRecentCommentContext(post.id);
-
-          const reply = await this.ai.generateReply({
-            profile,
-            conversationHistory: threadContext.history,
-            userMessage: `${commenterName}在你的朋友圈评论了：“${commentText}”。你的朋友圈内容是：${observation.summary}。${
-              recentCommentContext
-                ? `最近评论区是：\n${recentCommentContext}\n`
-                : ''
-            }像你平时回熟人的口气接一句，不超过20字。`,
-            userMessageParts: observation.parts,
-            chatContext: {
-              currentActivity: char.currentActivity,
-              lastChatAt:
-                threadContext.lastOwnerMessageAt ??
-                threadContext.lastActivityAt,
-            },
-            usageContext: {
-              surface: 'app',
-              scene: 'moment_comment_generate',
-              scopeType: 'character',
-              scopeId: char.id,
-              scopeLabel: char.name,
-              characterId: char.id,
-              characterName: char.name,
-            },
-          });
-          await this.addComment(
-            postId,
-            char.id,
-            char.name,
-            char.avatar,
-            reply.text,
-            'character',
-          );
-        } catch {
-          // ignore
-        }
-      })();
+      void this.executeSocialJob(job.id);
     }, delay);
   }
 
@@ -1218,4 +1103,176 @@ export class MomentsService implements OnModuleInit {
       `http://localhost:${process.env.PORT ?? 3000}`
     ).replace(/\/+$/, '');
   }
+
+  private async rehydrateSocialJobs() {
+    try {
+      const pending = await this.socialJobRepo.find({
+        where: { scheduledAt: MoreThan(new Date()) },
+      });
+      for (const job of pending) {
+        const delay = job.scheduledAt.getTime() - Date.now();
+        if (delay <= 0) {
+          void this.executeSocialJob(job.id);
+        } else {
+          setTimeout(() => void this.executeSocialJob(job.id), delay);
+        }
+      }
+      if (pending.length > 0) {
+        this.logger.log(`Rehydrated ${pending.length} moment social jobs`);
+      }
+    } catch {
+      // ignore during init
+    }
+  }
+
+  private async executeSocialJob(jobId: string) {
+    const job = await this.socialJobRepo.findOneBy({ id: jobId });
+    if (!job) return;
+
+    try {
+      const post = await this.postRepo.findOneBy({ id: job.postId });
+      if (!post) return;
+
+      const char = await this.characters.findById(job.characterId);
+      if (!char) return;
+
+      if (!(await this.isCharacterVisibleToOwner(char.id))) {
+        return;
+      }
+      if (
+        post.authorType === 'character' &&
+        !(await this.isCharacterVisibleToOwner(post.authorId))
+      ) {
+        return;
+      }
+
+      if (job.type === 'like') {
+        await this.toggleLike(
+          post.id,
+          char.id,
+          char.name,
+          char.avatar,
+          'character',
+        );
+        return;
+      }
+
+      if (job.type === 'comment') {
+        if (
+          char.id === REMINDER_CHARACTER_ID &&
+          post.authorType === 'user'
+        ) {
+          const reminderComment =
+            await this.buildReminderCharacterCommentText(post);
+          if (reminderComment) {
+            await this.addComment(
+              post.id,
+              char.id,
+              char.name,
+              char.avatar,
+              reminderComment,
+              'character',
+            );
+          }
+          return;
+        }
+
+        const profile = await this.characters.getProfile(char.id);
+        if (!profile) return;
+        const observation = await this.buildMomentAiObservation(post);
+        const threadContext =
+          await this.chatService.getDirectThreadContextForCharacter(char.id, {
+            historyLimit: 12,
+          });
+        const recentCommentContext =
+          await this.buildMomentRecentCommentContext(post.id);
+        const reply = await this.ai.generateReply({
+          profile,
+          conversationHistory: threadContext.history,
+          userMessage: `${post.authorName}发了一条朋友圈：${observation.summary}。${
+            recentCommentContext
+              ? `最近评论区是：\n${recentCommentContext}\n`
+              : ''
+          }像熟人路过时顺手留一句，别像审题或写观后感，不超过20字。`,
+          userMessageParts: observation.parts,
+          chatContext: {
+            currentActivity: char.currentActivity,
+            lastChatAt:
+              threadContext.lastOwnerMessageAt ??
+              threadContext.lastActivityAt,
+          },
+          usageContext: {
+            surface: 'app',
+            scene: 'moment_comment_generate',
+            scopeType: 'character',
+            scopeId: char.id,
+            scopeLabel: char.name,
+            characterId: char.id,
+            characterName: char.name,
+          },
+        });
+        await this.addComment(
+          post.id,
+          char.id,
+          char.name,
+          char.avatar,
+          reply.text,
+          'character',
+        );
+        return;
+      }
+
+      if (job.type === 'reply') {
+        const { commenterName, commentText } = JSON.parse(job.payload || '{}');
+        const profile = await this.characters.getProfile(char.id);
+        if (!profile) return;
+        const observation = await this.buildMomentAiObservation(post);
+        const threadContext =
+          await this.chatService.getDirectThreadContextForCharacter(char.id, {
+            historyLimit: 12,
+          });
+        const recentCommentContext =
+          await this.buildMomentRecentCommentContext(post.id);
+
+        const reply = await this.ai.generateReply({
+          profile,
+          conversationHistory: threadContext.history,
+          userMessage: `${commenterName}在你的朋友圈评论了："${commentText}"。你的朋友圈内容是：${observation.summary}。${
+            recentCommentContext
+              ? `最近评论区是：\n${recentCommentContext}\n`
+              : ''
+          }像你平时回熟人的口气接一句，不超过20字。`,
+          userMessageParts: observation.parts,
+          chatContext: {
+            currentActivity: char.currentActivity,
+            lastChatAt:
+              threadContext.lastOwnerMessageAt ??
+              threadContext.lastActivityAt,
+          },
+          usageContext: {
+            surface: 'app',
+            scene: 'moment_comment_generate',
+            scopeType: 'character',
+            scopeId: char.id,
+            scopeLabel: char.name,
+            characterId: char.id,
+            characterName: char.name,
+          },
+        });
+        await this.addComment(
+          post.id,
+          char.id,
+          char.name,
+          char.avatar,
+          reply.text,
+          'character',
+        );
+      }
+    } catch {
+      // ignore
+    } finally {
+      await this.socialJobRepo.delete({ id: jobId });
+    }
+  }
+
 }

@@ -124,3 +124,19 @@ export function onChatError(handler: (message: string) => void) {
   active.on(CHAT_EVENTS.error, listener);
   return () => active.off(CHAT_EVENTS.error, listener);
 }
+
+export function onSocketDisconnect(handler: () => void) {
+  const active = getChatSocket();
+  active.on("disconnect", handler);
+  return () => active.off("disconnect", handler);
+}
+
+export function onSocketReconnect(handler: () => void) {
+  const active = getChatSocket();
+  active.on("connect", handler);
+  return () => active.off("connect", handler);
+}
+
+export function isSocketConnected(): boolean {
+  return socket?.connected ?? false;
+}
