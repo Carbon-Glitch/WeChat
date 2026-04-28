@@ -193,6 +193,14 @@ export function DesktopShell({ children }: PropsWithChildren) {
     };
   }, []);
 
+  // 预加载桌面端主要导航页面 chunk，避免切换时触发全屏 Suspense fallback
+  useEffect(() => {
+    void import("../../routes/contacts-page");
+    void import("../../routes/moments-page");
+    void import("../../routes/search-page");
+    void import("../../routes/mini-programs-page");
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") {
       return;

@@ -95,6 +95,13 @@ export function MobileShell({ children }: PropsWithChildren) {
     };
   }, []);
 
+  // 预加载其他 Tab 页面 chunk，避免切换时触发全屏 Suspense fallback
+  useEffect(() => {
+    void import("../routes/contacts-page");
+    void import("../routes/discover-page");
+    void import("../routes/profile-page");
+  }, []);
+
   useEffect(() => {
     if (!activeKeepAlivePath) {
       return;
