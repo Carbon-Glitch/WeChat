@@ -6,6 +6,7 @@ import { CharacterEntity } from './character.entity';
 import { CharacterBlueprintEntity } from './character-blueprint.entity';
 import { CharacterBlueprintRevisionEntity } from './character-blueprint-revision.entity';
 import { CharacterBlueprintService } from './character-blueprint.service';
+import { CharacterAvatarGenerationService } from './character-avatar-generation.service';
 import { AiModule } from '../ai/ai.module';
 import { FriendshipEntity } from '../social/friendship.entity';
 import { AuthModule } from '../auth/auth.module';
@@ -23,8 +24,8 @@ import { RealWorldSyncModule } from '../real-world-sync/real-world-sync.module';
       FriendshipEntity,
     ]),
   ],
-  providers: [CharactersService, CharacterBlueprintService],
+  providers: [CharactersService, CharacterBlueprintService, CharacterAvatarGenerationService],
   controllers: [CharactersController],
-  exports: [CharactersService, CharacterBlueprintService],
+  exports: [CharactersService, CharacterBlueprintService, CharacterAvatarGenerationService],
 })
 export class CharactersModule {}

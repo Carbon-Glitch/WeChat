@@ -1289,6 +1289,7 @@ export class CharacterBlueprintService {
         emojiUsage: normalizeEmojiUsage(recipe.tone.emojiUsage.trim()),
       },
       identity: {
+        ...character.profile?.identity,
         occupation: recipe.identity.occupation.trim(),
         background: recipe.identity.background.trim(),
         motivation: recipe.identity.motivation.trim(),

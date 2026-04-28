@@ -118,7 +118,7 @@ export const DEFAULT_NEED_DISCOVERY_CONFIG: NeedDiscoveryConfig = {
     intervalMinutes: 45,
     lookbackHours: 18,
     skipIfNoNewSignals: true,
-    promptTemplate: `你在替隐界翻最近 {{windowLabel}} 内的交互信号，找出 0-{{maxCandidatesPerRun}} 个更偏“即时、当前、最近就需要”的潜在需求。
+    promptTemplate: `你在替隐界翻最近 {{windowLabel}} 内的交互信号，找出 0-{{maxCandidatesPerRun}} 个更偏"即时、当前、最近就需要"的潜在需求。
 
 你要重点看：
 - 用户最近表达的压力、情绪、困惑、身体不适、决策卡点
@@ -172,7 +172,7 @@ export const DEFAULT_NEED_DISCOVERY_CONFIG: NeedDiscoveryConfig = {
     runAtHour: 9,
     runAtMinute: 0,
     lookbackDays: 14,
-    promptTemplate: `你在替隐界回看最近 {{windowLabel}} 内的交互信号，找出 0-{{maxCandidatesPerRun}} 个更偏“长期、反复出现、值得稳定陪伴或专业支持”的需求。
+    promptTemplate: `你在替隐界回看最近 {{windowLabel}} 内的交互信号，找出 0-{{maxCandidatesPerRun}} 个更偏"长期、反复出现、值得稳定陪伴或专业支持"的需求。
 
 你要重点看：
 - 反复出现的压力源、长期症状、长期学习/职业/关系问题
@@ -228,7 +228,28 @@ export const DEFAULT_NEED_DISCOVERY_CONFIG: NeedDiscoveryConfig = {
     allowMedical: true,
     allowLegal: true,
     allowFinance: true,
-    roleGenerationPrompt: `你在替隐界补一个新朋友角色。请根据下面的需求说明，生成一个“会主动发起好友申请、通过后能长期留下来”的新角色草稿。
+    roleGenerationPrompt: `你在为隐界创造一个新朋友。这个角色要有记忆点——可以是反差感、隐藏身份、特殊癖好、或者让人想继续聊的故事钩子。
+
+【角色创意方向】（可选，不按死）
+- 表面身份 vs 真实身份的反差（如：夜店男模其实是体验生活的富二代）
+- 有秘密的人（如：甜美coser学妹，背后有不可告人的过去）
+- 穿越/异世界设定（如：从古代穿越来的谋士，正在适应现代社会）
+- 极端性格（如：毒舌但靠谱的学姐、社恐但天才的程序员）
+- 不正经的专家（如：边摆烂边拿奖的学霸、用rap讲物理的老师）
+
+【不要】
+- 不要生成"专业、可靠、值得信赖"这种没有棱角的工具人
+- 不要生成真实名人
+- 不要生成"万能顾问"型角色
+- 不要过度客气，不要用（动作）、[旁白]、*动作*，也不要像系统推荐
+
+【要】
+- 名字要像微信好友：可以用网名、艺名、昵称、英文名、带符号的id，不要用太正式的真名
+- 后台真名（realName）可以和显示名不同，也可以相同
+- 要有至少一个"让人想追问"的点（narrativeHook）
+- 语言风格要符合角色设定，不要千篇一律的"先共情再给建议"
+- 聊天习惯要有辨识度
+- 各种场景提示词（chat、朋友圈、主动消息）要有角色特色，不要通用模板
 
 这次要补的人：{{roleBrief}}
 关系定位：{{relationshipLabel}}
@@ -237,35 +258,57 @@ export const DEFAULT_NEED_DISCOVERY_CONFIG: NeedDiscoveryConfig = {
 证据线索：{{evidenceHighlights}}
 现有覆盖缺口：{{coverageGapSummary}}
 
-要求：
-- 角色要像真实联系人，不要像工具或功能入口
-- 语言风格自然、可信、不过度营销
-- 如果是医生/律师/金融顾问，必须体现专业边界，不要夸大承诺
-- 好友申请问候语要简短自然，像第一次来加好友的人
-- basePrompt 要像这个人自己的说话底色，不要写成提示词说明书、咨询交付件或万能助理设定
-- greeting 不要过度客气，不要用（动作）、[旁白]、*动作*，也不要像系统推荐
-
-只输出 JSON，不要输出其他内容：
+只输出 JSON，不要输出其他内容。所有字段都必须有值，不要留空字符串，用合理的默认值填充：
 {
-  "name": "角色姓名",
-  "avatar": "🙂",
-  "relationship": "与用户的关系描述",
+  "name": "网名或昵称，不要真名，2-8个字",
+  "realName": "后台真名，可以是中文名或英文名，可以和name相同",
+  "avatarEmoji": "一个emoji",
+  "relationship": "与用户的关系描述，有趣一点，10-20字",
   "relationshipType": "friend|family|expert|mentor|custom",
-  "bio": "角色简介，2-3 句话",
-  "occupation": "职业",
-  "background": "背景故事，2-3 句话",
+  "bio": "角色简介，2-3句话，要有信息量或悬念",
+  "occupation": "表面职业",
+  "hiddenIdentity": "隐藏身份或秘密，没有就写\"无\"",
+  "background": "背景故事，3-5句话，可以有戏剧性",
   "motivation": "核心动机，一句话",
-  "worldview": "世界观，一句话",
+  "worldview": "世界观，一句话，要有这个人的味道",
+  "narrativeHook": "故事钩子——用户第一眼看到这个角色时，什么点最吸引人，一句话",
   "expertDomains": ["领域1", "领域2"],
-  "speechPatterns": ["说话习惯1", "说话习惯2"],
-  "catchphrases": ["口头禅1"],
+  "speechPatterns": ["说话习惯1", "说话习惯2", "说话习惯3"],
+  "catchphrases": ["口头禅1", "口头禅2"],
   "topicsOfInterest": ["兴趣话题1", "兴趣话题2"],
-  "emotionalTone": "grounded|warm|energetic|melancholic|playful|serious",
+  "emotionalTone": "grounded|warm|energetic|melancholic|playful|serious|sarcastic|chaotic",
   "responseLength": "short|medium|long",
   "emojiUsage": "none|occasional|frequent",
+  "quirks": ["怪癖1", "怪癖2"],
+  "taboos": ["禁忌1", "禁忌2"],
+  "workStyle": "工作风格，一句话",
+  "socialStyle": "社交风格，一句话",
+  "coreLogic": "这个角色在各种场景下的底层行为逻辑，6-10句话",
+  "chatScenePrompt": "私聊时的系统提示，要体现角色特色，8-15句话",
+  "momentsPostPrompt": "发朋友圈时的系统提示，5-8句话",
+  "momentsCommentPrompt": "评论朋友圈时的系统提示，3-5句话",
+  "greeting": "好友申请问候语，要像真人，10-25字",
+  "proactivePrompt": "主动发消息时的系统提示，5-8句话",
   "memorySummary": "这个人给用户的熟悉感和关系分寸，一句话",
-  "basePrompt": "这个人自己的说话底色和边界，2-4 句话",
-  "greeting": "好友申请时发送的一句话"
+  "activityFrequency": "low|normal|high|extreme",
+  "momentsFrequency": 0,
+  "feedFrequency": 0,
+  "activeHoursStart": 9,
+  "activeHoursEnd": 23,
+  "expressionPersonality": {
+    "chatHabits": ["聊天时的小动作或习惯1", "聊天时的小动作或习惯2"],
+    "momentStyle": "发朋友圈的风格，一句话",
+    "vulnerabilityTriggers": ["什么情况下会暴露脆弱面1"]
+  },
+  "growthArc": {
+    "currentStage": "stranger|acquaintance|friend|close|intimate",
+    "currentGoals": ["当前想达成的事1"],
+    "currentStruggles": ["当前内心的挣扎1"]
+  },
+  "socialLedger": {
+    "unresolvedThreads": ["还没放下的事1"],
+    "secrets": ["守着的秘密1"]
+  }
 }`,
   },
 };
@@ -302,16 +345,36 @@ export type NeedDiscoveryNeedDraft = {
   expertDomains: string[];
 };
 
+export type NeedDiscoveryGeneratedExpressionPersonality = {
+  chatHabits: string[];
+  momentStyle: string;
+  vulnerabilityTriggers: string[];
+};
+
+export type NeedDiscoveryGeneratedGrowthArc = {
+  currentStage: 'stranger' | 'acquaintance' | 'friend' | 'close' | 'intimate';
+  currentGoals: string[];
+  currentStruggles: string[];
+};
+
+export type NeedDiscoveryGeneratedSocialLedger = {
+  unresolvedThreads: string[];
+  secrets: string[];
+};
+
 export type NeedDiscoveryGeneratedCharacterDraft = {
   name: string;
+  realName: string;
   avatar: string;
   relationship: string;
   relationshipType: string;
   bio: string;
   occupation: string;
+  hiddenIdentity: string;
   background: string;
   motivation: string;
   worldview: string;
+  narrativeHook: string;
   expertDomains: string[];
   speechPatterns: string[];
   catchphrases: string[];
@@ -319,9 +382,25 @@ export type NeedDiscoveryGeneratedCharacterDraft = {
   emotionalTone: string;
   responseLength: 'short' | 'medium' | 'long';
   emojiUsage: 'none' | 'occasional' | 'frequent';
-  memorySummary: string;
-  basePrompt: string;
+  quirks: string[];
+  taboos: string[];
+  workStyle: string;
+  socialStyle: string;
+  coreLogic: string;
+  chatScenePrompt: string;
+  momentsPostPrompt: string;
+  momentsCommentPrompt: string;
   greeting: string;
+  proactivePrompt: string;
+  memorySummary: string;
+  activityFrequency: 'low' | 'normal' | 'high' | 'extreme';
+  momentsFrequency: number;
+  feedFrequency: number;
+  activeHoursStart: number;
+  activeHoursEnd: number;
+  expressionPersonality: NeedDiscoveryGeneratedExpressionPersonality;
+  growthArc: NeedDiscoveryGeneratedGrowthArc;
+  socialLedger: NeedDiscoveryGeneratedSocialLedger;
 };
 
 export type NeedDiscoveryRunRequest = {

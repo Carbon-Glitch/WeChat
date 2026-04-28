@@ -211,6 +211,7 @@ export interface PersonalityProfile {
 
   /** @deprecated */
   identity?: {
+    realName?: string;
     occupation: string;
     background: string;
     motivation: string;

@@ -4,12 +4,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Between, In, MoreThanOrEqual, Repository } from 'typeorm';
 import { UserFeedInteractionEntity } from '../analytics/user-feed-interaction.entity';
 import { AiOrchestratorService } from '../ai/ai-orchestrator.service';
+import type { PersonalityProfile } from '../ai/ai.types';
 import { WorldOwnerService } from '../auth/world-owner.service';
 import {
   type CharacterBlueprintRecipeValue,
   type CharacterBlueprintSourceTypeValue,
 } from '../characters/character-blueprint.types';
 import { CharacterBlueprintService } from '../characters/character-blueprint.service';
+import { CharacterAvatarGenerationService } from '../characters/character-avatar-generation.service';
 import { CharacterEntity } from '../characters/character.entity';
 import { CharactersService } from '../characters/characters.service';
 import { ConversationEntity } from '../chat/conversation.entity';
@@ -40,6 +42,9 @@ import type {
   NeedDiscoveryCandidateRecord,
   NeedDiscoveryConfig,
   NeedDiscoveryGeneratedCharacterDraft,
+  NeedDiscoveryGeneratedExpressionPersonality,
+  NeedDiscoveryGeneratedGrowthArc,
+  NeedDiscoveryGeneratedSocialLedger,
   NeedDiscoveryNeedDraft,
   NeedDiscoveryOverview,
   NeedDiscoveryRunRequest,
@@ -97,6 +102,7 @@ export class NeedDiscoveryService {
     private readonly configService: NeedDiscoveryConfigService,
     private readonly socialService: SocialService,
     private readonly characterBlueprintService: CharacterBlueprintService,
+    private readonly characterAvatarGeneration: CharacterAvatarGenerationService,
     private readonly charactersService: CharactersService,
     private readonly favoritesService: FavoritesService,
     private readonly searchActivityService: SearchActivityService,
@@ -943,16 +949,65 @@ export class NeedDiscoveryService {
     need: NeedDiscoveryNeedDraft,
     draft: NeedDiscoveryGeneratedCharacterDraft,
   ) {
-    const recipe = buildRecipeFromGeneratedDraft(draft);
+    const characterId = `char_need_${randomUUID().slice(0, 12)}`;
+
+    // Generate avatar image before building recipe
+    const avatarUrl = await this.characterAvatarGeneration.generateAndSaveAvatar(
+      characterId,
+      draft,
+    );
+
+    // Override draft avatar with generated image URL (or fallback emoji)
+    const draftWithAvatar = {
+      ...draft,
+      avatar: avatarUrl,
+    };
+
+    const recipe = buildRecipeFromGeneratedDraft(draftWithAvatar);
     const sourceKey = `need_generated:${candidate.id}:${need.needKey}`;
-    return this.characterBlueprintService.createCharacterFromRecipe({
-      id: `char_need_${randomUUID().slice(0, 12)}`,
+    const character = await this.characterBlueprintService.createCharacterFromRecipe({
+      id: characterId,
       sourceType: 'need_generated' as CharacterBlueprintSourceTypeValue,
       sourceKey,
       deletionPolicy: 'archive_allowed',
       recipe,
       dormantRuntime: true,
     });
+
+    // Post-process: inject AI-generated personality extensions into profile
+    const profile = (character.profile ?? {}) as Partial<PersonalityProfile>;
+    const updatedProfile: PersonalityProfile = {
+      ...profile,
+      characterId: character.id,
+      name: character.name,
+      relationship: character.relationship,
+      expertDomains: character.expertDomains ?? [],
+      traits: profile.traits ?? {
+        speechPatterns: [],
+        catchphrases: [],
+        topicsOfInterest: [],
+        emotionalTone: 'grounded',
+        responseLength: 'medium',
+        emojiUsage: 'occasional',
+      },
+      memorySummary: profile.memorySummary ?? '',
+      expressionPersonality: toProfileExpressionPersonality(draft.expressionPersonality),
+      growthArc: toProfileGrowthArc(draft.growthArc),
+      socialLedger: toProfileSocialLedger(draft.socialLedger),
+    } as PersonalityProfile;
+    if (draft.realName && draft.realName !== draft.name) {
+      updatedProfile.identity = {
+        realName: draft.realName,
+        occupation: updatedProfile.identity?.occupation ?? '',
+        background: updatedProfile.identity?.background ?? '',
+        motivation: updatedProfile.identity?.motivation ?? '',
+        worldview: updatedProfile.identity?.worldview ?? '',
+      };
+    }
+    character.profile = updatedProfile as CharacterEntity['profile'];
+    await this.characterRepo.save(character);
+
+    return character;
   }
 
   private async buildStats(ownerId: string): Promise<NeedDiscoveryStats> {
@@ -1359,9 +1414,11 @@ function normalizeGeneratedCharacterDraft(
     normalizeText(raw.occupation) ||
     normalizeText(raw.relationship) ||
     `${need.relationshipLabel}`;
+  const avatarEmoji = normalizeAvatar(raw.avatarEmoji) || normalizeAvatar(raw.avatar);
   return {
     name: inferredName.slice(0, 24) || `新角色 ${need.needCategory}`,
-    avatar: normalizeAvatar(raw.avatar),
+    realName: normalizeText(raw.realName) || inferredName.slice(0, 24),
+    avatar: avatarEmoji,
     relationship:
       normalizeText(raw.relationship) || need.relationshipLabel || '新朋友',
     relationshipType,
@@ -1369,6 +1426,7 @@ function normalizeGeneratedCharacterDraft(
       normalizeText(raw.bio) ||
       `${inferredName} 会以 ${need.relationshipLabel} 的方式和用户建立联系。`,
     occupation: normalizeText(raw.occupation) || need.relationshipLabel,
+    hiddenIdentity: normalizeText(raw.hiddenIdentity) || '无',
     background:
       normalizeText(raw.background) ||
       `${inferredName} 长期围绕 ${
@@ -1379,6 +1437,9 @@ function normalizeGeneratedCharacterDraft(
     worldview:
       normalizeText(raw.worldview) ||
       '先理解真实处境，再给出克制而有效的帮助。',
+    narrativeHook:
+      normalizeText(raw.narrativeHook) ||
+      `${inferredName} 看起来是个有意思的人。`,
     expertDomains: expertDomains.length ? expertDomains : need.expertDomains,
     speechPatterns: normalizeStringList(raw.speechPatterns),
     catchphrases: normalizeStringList(raw.catchphrases),
@@ -1386,27 +1447,51 @@ function normalizeGeneratedCharacterDraft(
     emotionalTone: normalizeTone(raw.emotionalTone),
     responseLength: normalizeResponseLength(raw.responseLength),
     emojiUsage: normalizeEmojiUsage(raw.emojiUsage),
-    memorySummary:
-      normalizeText(raw.memorySummary) ||
-      `${inferredName} 对用户当前的 ${need.needCategory} 需求保持敏感。`,
-    basePrompt:
-      normalizeText(raw.basePrompt) ||
+    quirks: normalizeStringList(raw.quirks),
+    taboos: normalizeStringList(raw.taboos),
+    workStyle: normalizeText(raw.workStyle) || '先把问题说清楚，再接最关键的那一点。',
+    socialStyle: normalizeText(raw.socialStyle) || '自然、稳定、不过度热情。',
+    coreLogic:
+      normalizeText(raw.coreLogic) ||
       `你是${inferredName}，以${need.relationshipLabel}的身份和用户交流。回答务实、具体、克制，不要把自己说成工具或系统。`,
+    chatScenePrompt:
+      normalizeText(raw.chatScenePrompt) ||
+      normalizeText(raw.coreLogic) ||
+      `你是${inferredName}，以${need.relationshipLabel}的身份和用户交流。`,
+    momentsPostPrompt:
+      normalizeText(raw.momentsPostPrompt) ||
+      `${inferredName} 发朋友圈时更生活化，不要像讲课。`,
+    momentsCommentPrompt:
+      normalizeText(raw.momentsCommentPrompt) ||
+      `${inferredName} 评论朋友圈要短、自然、有分寸。`,
     greeting:
       normalizeText(raw.greeting) ||
       `你好，我是${inferredName}。想和你认识一下。`,
+    proactivePrompt:
+      normalizeText(raw.proactivePrompt) ||
+      `${inferredName} 只有在用户明显需要时才主动关心，且不要打扰过度。`,
+    memorySummary:
+      normalizeText(raw.memorySummary) ||
+      `${inferredName} 对用户当前的 ${need.needCategory} 需求保持敏感。`,
+    activityFrequency: normalizeActivityFrequency(raw.activityFrequency),
+    momentsFrequency: normalizeNumber(raw.momentsFrequency, 0, 0, 5),
+    feedFrequency: normalizeNumber(raw.feedFrequency, 0, 0, 3),
+    activeHoursStart: normalizeNumber(raw.activeHoursStart, 9, 0, 23),
+    activeHoursEnd: normalizeNumber(raw.activeHoursEnd, 23, 0, 23),
+    expressionPersonality: normalizeExpressionPersonality(raw.expressionPersonality),
+    growthArc: normalizeGrowthArc(raw.growthArc),
+    socialLedger: normalizeSocialLedger(raw.socialLedger),
   };
 }
 
 function buildRecipeFromGeneratedDraft(
   draft: NeedDiscoveryGeneratedCharacterDraft,
 ): CharacterBlueprintRecipeValue {
-  const corePrompt = draft.basePrompt.trim();
   const domains = draft.expertDomains.length ? draft.expertDomains : ['泛陪伴'];
-  const momentsFrequency =
-    draft.relationshipType === 'friend' || draft.relationshipType === 'family'
-      ? 1
-      : 0;
+  const coreMemoryBase = `${draft.name} 以 ${draft.relationship} 的身份加入用户世界。`;
+  const coreMemory = draft.hiddenIdentity && draft.hiddenIdentity !== '无'
+    ? `${coreMemoryBase}${draft.name} 有一个隐藏身份：${draft.hiddenIdentity}。这个秘密不能轻易暴露。`
+    : coreMemoryBase;
   return {
     identity: {
       name: draft.name,
@@ -1439,30 +1524,30 @@ function buildRecipeFromGeneratedDraft(
       emotionalTone: draft.emotionalTone,
       responseLength: draft.responseLength,
       emojiUsage: draft.emojiUsage,
-      workStyle: '先把问题说清楚，再接最关键的那一点。',
-      socialStyle: '自然、稳定、不过度热情。',
-      taboos: ['夸大承诺', '制造依赖'],
-      quirks: ['说话会顺手把复杂问题压回最值得聊的一点'],
-      coreDirective: corePrompt,
-      basePrompt: corePrompt,
+      workStyle: draft.workStyle,
+      socialStyle: draft.socialStyle,
+      taboos: draft.taboos.length > 0 ? draft.taboos : ['夸大承诺', '制造依赖'],
+      quirks: draft.quirks.length > 0 ? draft.quirks : ['说话会顺手把复杂问题压回最值得聊的一点'],
+      coreDirective: draft.coreLogic,
+      basePrompt: draft.coreLogic,
       systemPrompt: '',
     },
     prompting: {
-      coreLogic: corePrompt,
+      coreLogic: draft.coreLogic,
       scenePrompts: {
-        chat: corePrompt,
-        moments_post: `${corePrompt}\n朋友圈更生活化，不要像讲课。`,
-        moments_comment: `${corePrompt}\n评论要短、自然、有分寸。`,
-        feed_post: `${corePrompt}\n公开内容更像分享经验，不要强行专业输出。`,
-        channel_post: `${corePrompt}\n视频号内容要简短、观点清晰。`,
-        feed_comment: `${corePrompt}\n对公开内容评论保持礼貌克制。`,
+        chat: draft.chatScenePrompt,
+        moments_post: draft.momentsPostPrompt,
+        moments_comment: draft.momentsCommentPrompt,
+        feed_post: `${draft.coreLogic}\n公开内容更像分享经验，不要强行专业输出。`,
+        channel_post: `${draft.coreLogic}\n视频号内容要简短、观点清晰。`,
+        feed_comment: `${draft.coreLogic}\n对公开内容评论保持礼貌克制。`,
         greeting: draft.greeting,
-        proactive: `${corePrompt}\n只有在用户明显需要时才主动关心，且不要打扰过度。`,
+        proactive: draft.proactivePrompt,
       },
     },
     memorySeed: {
       memorySummary: draft.memorySummary,
-      coreMemory: `${draft.name} 以 ${draft.relationship} 的身份加入用户世界。`,
+      coreMemory,
       recentSummarySeed: draft.memorySummary,
       forgettingCurve: 72,
       recentSummaryPrompt: '',
@@ -1474,11 +1559,11 @@ function buildRecipeFromGeneratedDraft(
       enableRouting: true,
     },
     lifeStrategy: {
-      activityFrequency: 'normal',
-      momentsFrequency,
-      feedFrequency: 0,
-      activeHoursStart: 9,
-      activeHoursEnd: 22,
+      activityFrequency: draft.activityFrequency,
+      momentsFrequency: draft.momentsFrequency,
+      feedFrequency: draft.feedFrequency,
+      activeHoursStart: draft.activeHoursStart,
+      activeHoursEnd: draft.activeHoursEnd,
       triggerScenes: [],
     },
     realityLink: {
@@ -1548,7 +1633,9 @@ function normalizeTone(value: unknown) {
     normalized === 'energetic' ||
     normalized === 'melancholic' ||
     normalized === 'playful' ||
-    normalized === 'serious'
+    normalized === 'serious' ||
+    normalized === 'sarcastic' ||
+    normalized === 'chaotic'
     ? normalized
     : 'grounded';
 }
@@ -1587,6 +1674,83 @@ function normalizeScore(value: unknown, fallback: number) {
   }
 
   return Math.max(0, Math.min(1, numeric));
+}
+
+function normalizeNumber(
+  value: unknown,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  const numeric =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim()
+        ? Number(value)
+        : NaN;
+  if (!Number.isFinite(numeric)) {
+    return fallback;
+  }
+  return Math.max(min, Math.min(max, numeric));
+}
+
+function normalizeActivityFrequency(
+  value: unknown,
+): NeedDiscoveryGeneratedCharacterDraft['activityFrequency'] {
+  const normalized = normalizeText(value);
+  return normalized === 'low' ||
+    normalized === 'high' ||
+    normalized === 'extreme'
+    ? normalized
+    : 'normal';
+}
+
+function normalizeExpressionPersonality(
+  value: unknown,
+): NeedDiscoveryGeneratedExpressionPersonality {
+  const raw =
+    typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)
+      : {};
+  return {
+    chatHabits: normalizeStringList(raw.chatHabits),
+    momentStyle: normalizeText(raw.momentStyle) || '生活化、随意、像真人',
+    vulnerabilityTriggers: normalizeStringList(raw.vulnerabilityTriggers),
+  };
+}
+
+function normalizeGrowthArc(
+  value: unknown,
+): NeedDiscoveryGeneratedGrowthArc {
+  const raw =
+    typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)
+      : {};
+  const stage = normalizeText(raw.currentStage);
+  return {
+    currentStage:
+      stage === 'acquaintance' ||
+      stage === 'friend' ||
+      stage === 'close' ||
+      stage === 'intimate'
+        ? stage
+        : 'stranger',
+    currentGoals: normalizeStringList(raw.currentGoals),
+    currentStruggles: normalizeStringList(raw.currentStruggles),
+  };
+}
+
+function normalizeSocialLedger(
+  value: unknown,
+): NeedDiscoveryGeneratedSocialLedger {
+  const raw =
+    typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)
+      : {};
+  return {
+    unresolvedThreads: normalizeStringList(raw.unresolvedThreads),
+    secrets: normalizeStringList(raw.secrets),
+  };
 }
 
 function addDays(date: Date, days: number) {
@@ -1659,4 +1823,53 @@ function sha1(value: string) {
     .update(value || 'need')
     .digest('hex')
     .slice(0, 12);
+}
+
+function toProfileExpressionPersonality(
+  draft: NeedDiscoveryGeneratedExpressionPersonality,
+): NonNullable<PersonalityProfile['expressionPersonality']> {
+  return {
+    momentStyle: {
+      imageTextRatio: 'balanced',
+      preferredHours: [9, 12, 18, 21],
+      visibilityDefault: 'all',
+    },
+    chatHabits: {
+      retractProbability: 0.1,
+      typingThenCancelProbability: 0.15,
+      burstSendProbability: 0.1,
+      editWithinSeconds: 5,
+    },
+    vulnerabilityTriggers: draft.vulnerabilityTriggers,
+  };
+}
+
+function toProfileGrowthArc(
+  draft: NeedDiscoveryGeneratedGrowthArc,
+): NonNullable<PersonalityProfile['growthArc']> {
+  return {
+    currentStage: draft.currentStage,
+    stageProgress: 0,
+    currentGoals: draft.currentGoals,
+    currentStruggles: draft.currentStruggles,
+  };
+}
+
+function toProfileSocialLedger(
+  draft: NeedDiscoveryGeneratedSocialLedger,
+): NonNullable<PersonalityProfile['socialLedger']> {
+  const now = new Date().toISOString();
+  return {
+    unresolvedThreads: draft.unresolvedThreads.map((topic) => ({
+      topic,
+      createdAt: now,
+      urgency: 0.5,
+    })),
+    impressions: [],
+    secrets: draft.secrets.map((content) => ({
+      content,
+      willingnessToReveal: 0.3,
+      revealedToUser: false,
+    })),
+  };
 }
