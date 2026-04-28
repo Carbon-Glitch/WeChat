@@ -8,6 +8,12 @@ import { ConversationSemanticRecallService, cosineSimilarity } from '../chat/con
  * 角色级长期语义记忆库。将角色的跨对话记忆（印象、话题、事件、秘密等）
  * 编码为向量，支持基于语义的 Top-K 检索。
  *
+ * 🔒 NPC 记忆隔离原则（核心架构约束）：
+ * - 每个 NPC 的记忆缓存严格按 characterId 隔离
+ * - NPC A 在任何路径下都无法检索到 NPC B 的对话记忆、朋友圈回复或语义记忆
+ * - 群聊场景不注入任何角色的长期语义记忆（isGroupChat 为 true 时跳过）
+ * - 缓存 key 为 character.id，不存在共享或冲突可能
+ *
  * 设计：
  * - 持久化：只存文本+元数据（不含向量），存于 character.profile.semanticMemoryTexts
  * - 运行时：加载文本后异步计算 embedding，存入内存缓存
@@ -311,6 +317,15 @@ export class CharacterSemanticMemoryService {
         text: `用户提到了一个愿望或计划：${input.userMessage.slice(0, 150)}`,
         category: 'goal',
         importance: 0.6,
+      });
+    }
+
+    // NPC 自己的回复也要记住（形成完整的对话上下文）
+    if (input.assistantReply.length > 5) {
+      items.push({
+        text: `你回复说：${input.assistantReply.slice(0, 200)}`,
+        category: 'dialogue',
+        importance: 0.3,
       });
     }
 
