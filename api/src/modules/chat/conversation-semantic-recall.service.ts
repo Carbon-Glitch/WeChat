@@ -281,7 +281,11 @@ export class ConversationSemanticRecallService {
     }
   }
 
-  private async embedText(text: string, apiKey: string) {
+  async embedText(text: string, apiKey?: string) {
+    const resolvedKey = apiKey ?? this.resolveApiKey();
+    if (!resolvedKey) {
+      throw new Error('No Gemini API key configured');
+    }
     const cacheKey = createHash('sha1').update(text).digest('hex');
     const cached = this.embeddingCache.get(cacheKey);
     if (cached) {
@@ -296,7 +300,7 @@ export class ConversationSemanticRecallService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
+          'x-goog-api-key': resolvedKey,
         },
         body: JSON.stringify({
           model: GEMINI_EMBEDDING_MODEL,
@@ -355,7 +359,7 @@ function buildEmbeddingDocumentText(title: string, content: string) {
   return `title: ${title.trim() || 'none'} | text: ${content}`;
 }
 
-function cosineSimilarity(left: number[], right: number[]) {
+export function cosineSimilarity(left: number[], right: number[]) {
   if (!left.length || left.length !== right.length) {
     return -1;
   }

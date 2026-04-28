@@ -9,8 +9,10 @@ import { MomentGenerationContextService } from './moment-generation-context.serv
 import { ChatTurnAgentService } from './chat-turn-agent.service';
 import { EmotionalCouplingService } from './emotional-coupling.service';
 import { SocialLedgerUpdaterService } from './social-ledger-updater.service';
+import { CharacterSemanticMemoryService } from './character-semantic-memory.service';
 import { SystemConfigModule } from '../config/config.module';
 import { WorldModule } from '../world/world.module';
+import { ChatModule } from '../chat/chat.module';
 import { AiUsageLedgerEntity } from '../analytics/ai-usage-ledger.entity';
 import { AiUsageLedgerService } from '../analytics/ai-usage-ledger.service';
 import { CharacterEntity } from '../characters/character.entity';
@@ -23,6 +25,7 @@ import { InferenceModule } from '../inference/inference.module';
   imports: [
     SystemConfigModule,
     InferenceModule,
+    forwardRef(() => ChatModule),
     forwardRef(() => WorldModule),
     TypeOrmModule.forFeature([
       AiUsageLedgerEntity,
@@ -43,6 +46,7 @@ import { InferenceModule } from '../inference/inference.module';
     ChatTurnAgentService,
     EmotionalCouplingService,
     SocialLedgerUpdaterService,
+    CharacterSemanticMemoryService,
   ],
   exports: [
     AiOrchestratorService,
@@ -54,6 +58,7 @@ import { InferenceModule } from '../inference/inference.module';
     ChatTurnAgentService,
     EmotionalCouplingService,
     SocialLedgerUpdaterService,
+    CharacterSemanticMemoryService,
   ],
 })
 export class AiModule {}

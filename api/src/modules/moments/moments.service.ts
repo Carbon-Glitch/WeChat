@@ -25,6 +25,7 @@ import { CyberAvatarService } from '../cyber-avatar/cyber-avatar.service';
 import { ReminderRuntimeService } from '../reminder-runtime/reminder-runtime.service';
 import { ChatService } from '../chat/chat.service';
 import { ConversationSemanticRecallService } from '../chat/conversation-semantic-recall.service';
+import { EventBusService, AppEvents } from '../events/event-bus.service';
 import {
   normalizeMomentMediaDisplayName,
   normalizeOptionalPositiveNumber,
@@ -115,6 +116,7 @@ export class MomentsService implements OnModuleInit {
     private readonly reminderRuntime: ReminderRuntimeService,
     private readonly chatService: ChatService,
     private readonly semanticRecall: ConversationSemanticRecallService,
+    private readonly eventBus: EventBusService,
     @InjectRepository(MomentPostEntity)
     private postRepo: Repository<MomentPostEntity>,
     @InjectRepository(MomentCommentEntity)
@@ -162,6 +164,12 @@ export class MomentsService implements OnModuleInit {
     });
     // Schedule AI reactions to user's moment
     void this.scheduleCharacterInteractions(post);
+    // Phase 2: 发射事件到主动引擎候选池
+    this.eventBus.emit(AppEvents.USER_POSTED_MOMENT, {
+      postId: post.id,
+      text: normalizedInput.text,
+      contentType: normalizedInput.contentType,
+    });
     return this._enrichPost(post);
   }
 

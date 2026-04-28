@@ -45,6 +45,7 @@ import { buildNativeAudioModelCandidates } from './native-audio-routing';
 import { WorldService } from '../world/world.service';
 import { ReplyLogicRulesService } from './reply-logic-rules.service';
 import { AiUsageLedgerService } from '../analytics/ai-usage-ledger.service';
+import { CharacterSemanticMemoryService } from './character-semantic-memory.service';
 import { resolveReadableChatAttachmentPath } from '../chat/chat-attachment-storage';
 import { resolveReadableMomentMediaPath } from '../moments/moment-media.storage';
 import {
@@ -226,6 +227,7 @@ export class AiOrchestratorService {
     private readonly usageLedger: AiUsageLedgerService,
     private readonly momentGenerationContext: MomentGenerationContextService,
     private readonly chatTurnAgent: ChatTurnAgentService,
+    private readonly characterSemanticMemory: CharacterSemanticMemoryService,
   ) {
     this.client = new OpenAI({
       apiKey: this.config.get<string>('DEEPSEEK_API_KEY'),
@@ -2272,6 +2274,25 @@ export class AiOrchestratorService {
       this.resolveSceneKey(usageContext.scene),
       extraSystemPromptSections,
     );
+
+    // Phase 2: 注入角色级语义记忆（基于用户消息的 RAG）
+    let semanticMemorySection: string | null = null;
+    try {
+      if (profile.characterId && !isGroupChat) {
+        semanticMemorySection = await this.characterSemanticMemory.buildPromptSection(
+          profile.characterId,
+          userMessage,
+          { topK: 3, minScore: 0.55 },
+        );
+      }
+    } catch {
+      // 语义记忆失败不阻塞主流程
+    }
+
+    const enrichedSystemPrompt = semanticMemorySection
+      ? `${baseSystemPrompt}\n\n${semanticMemorySection}`
+      : baseSystemPrompt;
+
     const historyWindow = await this.replyLogicRules.calculateHistoryWindow(
       profile.memory?.forgettingCurve,
     );
@@ -2295,8 +2316,8 @@ export class AiOrchestratorService {
           lastChatAt: chatContext?.lastChatAt,
         });
     const systemPrompt = dynamicChatContextSection
-      ? `${baseSystemPrompt}\n\n${dynamicChatContextSection}`
-      : baseSystemPrompt;
+      ? `${enrichedSystemPrompt}\n\n${dynamicChatContextSection}`
+      : enrichedSystemPrompt;
     const request: PreparedReplyRequest = {
       systemPrompt,
       conversationHistory: sanitizedHistory,

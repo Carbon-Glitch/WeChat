@@ -3,23 +3,28 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ChatModule } from '../chat/chat.module';
 import { AiModule } from '../ai/ai.module';
 import { CharactersModule } from '../characters/characters.module';
+import { EventsModule } from '../events/events.module';
 import { ProactiveEngineService } from './proactive-engine.service';
+import { ProactiveCandidatePoolService } from './proactive-candidate-pool.service';
 import { UrgeEvaluationService } from './urge-evaluation.service';
 import { ProactiveMessageGeneratorService } from './proactive-message-generator.service';
 import { ProactiveTriggerLogEntity } from './proactive-trigger-log.entity';
+import { ConversationEntity } from '../chat/conversation.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([ProactiveTriggerLogEntity]),
+    TypeOrmModule.forFeature([ProactiveTriggerLogEntity, ConversationEntity]),
     forwardRef(() => ChatModule),
     forwardRef(() => AiModule),
     CharactersModule,
+    EventsModule,
   ],
   providers: [
     ProactiveEngineService,
+    ProactiveCandidatePoolService,
     UrgeEvaluationService,
     ProactiveMessageGeneratorService,
   ],
-  exports: [ProactiveEngineService],
+  exports: [ProactiveEngineService, ProactiveCandidatePoolService],
 })
 export class ProactiveEngineModule {}

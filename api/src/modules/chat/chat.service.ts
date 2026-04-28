@@ -39,6 +39,7 @@ import {
 import { CharactersService } from '../characters/characters.service';
 import { EmotionalCouplingService } from '../ai/emotional-coupling.service';
 import { SocialLedgerUpdaterService } from '../ai/social-ledger-updater.service';
+import { CharacterSemanticMemoryService } from '../ai/character-semantic-memory.service';
 import { NarrativeService } from '../narrative/narrative.service';
 import { ReminderRuntimeService } from '../reminder-runtime/reminder-runtime.service';
 import { ActionRuntimeService } from '../action-runtime/action-runtime.service';
@@ -250,6 +251,7 @@ export class ChatService {
     private readonly semanticRecall: ConversationSemanticRecallService,
     private readonly emotionalCoupling: EmotionalCouplingService,
     private readonly socialLedgerUpdater: SocialLedgerUpdaterService,
+    private readonly characterSemanticMemory: CharacterSemanticMemoryService,
     @InjectRepository(ConversationEntity)
     private convRepo: Repository<ConversationEntity>,
     @InjectRepository(MessageEntity)
@@ -1245,6 +1247,16 @@ export class ChatService {
     }
 
     const charEntity = await this.characters.findById(charId);
+
+    // Phase 2: 加载角色语义记忆缓存
+    if (charEntity) {
+      try {
+        await this.characterSemanticMemory.load(charEntity);
+      } catch {
+        // 加载失败不阻塞主流程
+      }
+    }
+
     const runtimeCharacterProfile = charEntity
       ? materializeCharacterRuntimeProfile(charEntity)
       : undefined;
@@ -1734,6 +1746,25 @@ export class ChatService {
         }
       } catch (e) {
         this.logger.warn(`[SocialLedger] ${character.name} 更新失败: ${e}`);
+      }
+    }
+
+    // 5. 编码语义记忆（异步，失败不影响主流程）
+    if (turnContext && character) {
+      try {
+        await this.characterSemanticMemory.addConversationTurnMemory(character.id, {
+          userMessage: turnContext.userMessageText,
+          assistantReply: turnContext.assistantReplyText,
+          turnSemantics: turnContext.turnSemantics,
+          conversationId: turnContext.usageContext?.conversationId,
+        });
+        // 持久化记忆文本到 profile
+        character.profile = {
+          ...character.profile,
+          semanticMemoryTexts: this.characterSemanticMemory.getSerializable(character.id),
+        };
+      } catch (e) {
+        this.logger.warn(`[SemanticMemory] ${character.name} 编码失败: ${e}`);
       }
     }
 

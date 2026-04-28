@@ -1,29 +1,44 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, MoreThan } from 'typeorm';
+import { Repository } from 'typeorm';
 import { ChatGateway } from '../chat/chat.gateway';
 import { ChatService } from '../chat/chat.service';
 import { CharacterEntity } from '../characters/character.entity';
 import { CharactersService } from '../characters/characters.service';
 import { materializeCharacterRuntimeProfile } from '../characters/character-runtime-state';
 import { ConversationEntity } from '../chat/conversation.entity';
+import { ConversationSemanticRecallService, cosineSimilarity } from '../chat/conversation-semantic-recall.service';
+import { CharacterSemanticMemoryService } from '../ai/character-semantic-memory.service';
 import { UrgeEvaluationService } from './urge-evaluation.service';
 import { ProactiveMessageGeneratorService } from './proactive-message-generator.service';
+import { ProactiveCandidatePoolService } from './proactive-candidate-pool.service';
 import { ProactiveTriggerLogEntity } from './proactive-trigger-log.entity';
 
 /**
- * Proactive Engine Service
+ * Proactive Engine Service (Optimized)
  *
- * 核心引擎：定期评估所有角色的五维动机，对满足条件的角色生成并投递主动消息。
+ * 三层漏斗主动引擎：
+ * Layer 1: 候选池管理 — 排除 cooldown、分层评估频率
+ * Layer 2: 事件驱动优先 — 用户行为触发插队
+ * Layer 3: 语义验证 — 多角色同时满足时用 embedding 选最相关的
  *
- * 执行流程：
- * 1. 加载候选角色（online 或近期活跃）
- * 2. 排除 cooldown 中的角色
- * 3. 对每个角色计算五维 urge score
- * 4. 若 maxScore > threshold → 生成主动消息
- * 5. 通过 ChatGateway 投递
- * 6. 记录审计日志
+ * 全局约束：每小时最多 2 条主动消息（所有角色合计）
  */
+
+interface EvaluatedCandidate {
+  character: CharacterEntity;
+  profile: ReturnType<typeof materializeCharacterRuntimeProfile>;
+  urgeResult: {
+    scores: import('./urge-evaluation.service').UrgeScores;
+    maxScore: number;
+    winningDimension: keyof import('./urge-evaluation.service').UrgeScores | null;
+    threshold: number;
+    shouldTrigger: boolean;
+  };
+  convId: string;
+  conv: ConversationEntity | null;
+  lastContactAt: Date | null;
+}
 
 @Injectable()
 export class ProactiveEngineService {
@@ -35,6 +50,9 @@ export class ProactiveEngineService {
     private readonly characters: CharactersService,
     private readonly chatGateway: ChatGateway,
     private readonly chatService: ChatService,
+    private readonly candidatePool: ProactiveCandidatePoolService,
+    private readonly semanticRecall: ConversationSemanticRecallService,
+    private readonly characterSemanticMemory: CharacterSemanticMemoryService,
     @InjectRepository(ProactiveTriggerLogEntity)
     private readonly logRepo: Repository<ProactiveTriggerLogEntity>,
     @InjectRepository(ConversationEntity)
@@ -50,70 +68,84 @@ export class ProactiveEngineService {
     triggered: number;
     details: string[];
   }> {
-    const candidates = await this.loadCandidateCharacters();
-    let triggered = 0;
-    const details: string[] = [];
+    // 1. 获取候选角色（三层漏斗前两层）
+    const allChars = await this.characters.findAll();
+    const pool = await this.candidatePool.getCandidates(allChars);
 
-    for (const char of candidates) {
+    if (pool.hourlyCapReached) {
+      this.logger.debug(`全局每小时上限已达 (${pool.hourlyCount}/${2})，跳过本轮`);
+      return { evaluated: 0, triggered: 0, details: [] };
+    }
+
+    if (!pool.candidates.length) {
+      return { evaluated: 0, triggered: 0, details: [] };
+    }
+
+    // 2. 逐个评估 urge（轻量计算，不涉及 LLM）
+    const evaluated: EvaluatedCandidate[] = [];
+    for (const char of pool.candidates) {
       try {
-        const result = await this.evaluateCharacter(char);
-        if (
-          result.triggered &&
-          result.dimension &&
-          typeof result.score === 'number'
-        ) {
-          triggered++;
-          details.push(
-            `${char.name}(${result.dimension}:${(result.score * 100).toFixed(0)}%)`,
-          );
-        }
+        const result = await this.evaluateCharacterUrge(char);
+        if (result) evaluated.push(result);
       } catch (error) {
-        this.logger.error(`主动引擎处理角色 ${char.name} 失败`, error);
+        this.logger.warn(` urge 评估失败: ${char.name}`, error);
       }
     }
 
-    return { evaluated: candidates.length, triggered, details };
-  }
+    // 3. 筛选出满足触发条件的
+    const triggerable = evaluated.filter((e) => e.urgeResult.shouldTrigger);
 
-  // ── 候选角色加载 ──────────────────────────────────────────────
+    // 4. 如果多个角色同时满足，用 embedding 语义验证选出最相关的
+    const winners = await this.selectWinnersBySemanticRelevance(triggerable);
 
-  private async loadCandidateCharacters(): Promise<CharacterEntity[]> {
-    // 加载 online 或 24h 内活跃的角色
-    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const all = await this.characters.findAll();
+    // 5. 生成并投递（限制数量，避免超过全局上限）
+    const remainingCap = 2 - pool.hourlyCount;
+    const toTrigger = winners.slice(0, remainingCap);
+    let triggered = 0;
+    const details: string[] = [];
 
-    return all.filter((char) => {
-      if (char.isOnline) return true;
-      if (char.lastActiveAt && char.lastActiveAt > twentyFourHoursAgo)
-        return true;
-      return false;
-    });
-  }
-
-  // ── 单个角色评估 ──────────────────────────────────────────────
-
-  private async evaluateCharacter(char: CharacterEntity): Promise<{
-    triggered: boolean;
-    dimension?: string;
-    score?: number;
-  }> {
-    // 1. Cooldown 检查
-    if (await this.isOnCooldown(char)) {
-      return { triggered: false };
+    for (const winner of toTrigger) {
+      try {
+        const sent = await this.triggerProactiveMessage(winner);
+        if (sent) {
+          triggered++;
+          details.push(
+            `${winner.character.name}(${winner.urgeResult.winningDimension}:${(winner.urgeResult.maxScore * 100).toFixed(0)}%)`,
+          );
+          this.candidatePool.recordEvaluation(winner.character);
+        }
+      } catch (error) {
+        this.logger.error(`主动消息投递失败: ${winner.character.name}`, error);
+      }
     }
 
-    // 2. 获取 conversation 元数据
+    // 记录未触发但已评估的角色，更新调度
+    for (const ev of evaluated) {
+      if (!toTrigger.some((w) => w.character.id === ev.character.id)) {
+        this.candidatePool.recordEvaluation(ev.character);
+      }
+    }
+
+    return { evaluated: evaluated.length, triggered, details };
+  }
+
+  // ── 轻量 urge 评估 ──────────────────────────────────────────
+
+  private async evaluateCharacterUrge(
+    char: CharacterEntity,
+  ): Promise<EvaluatedCandidate | null> {
+    // Cooldown 检查（双保险，候选池已筛但再确认）
+    if (await this.candidatePool.isCharacterCooldown(char)) {
+      return null;
+    }
+
     const convId = `direct_${char.id}`;
     const conv = await this.convRepo.findOneBy({ id: convId });
     const convMeta = await this.getConversationMeta(convId);
 
-    // 3. 获取 runtime profile
     const profile = materializeCharacterRuntimeProfile(char);
-    if (!profile) {
-      return { triggered: false };
-    }
+    if (!profile) return null;
 
-    // 4. 五维评分
     const now = new Date();
     const urgeResult = this.urgeEvaluation.evaluate({
       profile,
@@ -125,109 +157,160 @@ export class ProactiveEngineService {
       },
     });
 
-    if (!urgeResult.shouldTrigger) {
-      return { triggered: false };
+    return {
+      character: char,
+      profile,
+      urgeResult,
+      convId,
+      conv,
+      lastContactAt: conv?.lastActivityAt ?? null,
+    };
+  }
+
+  // ── Embedding 语义相关性筛选 ────────────────────────────────
+
+  /**
+   * 当多个角色同时满足触发条件时，用 embedding 选出和世界/用户当前语境
+   * 最语义相关的 1-2 个角色，避免"群发感"。
+   */
+  private async selectWinnersBySemanticRelevance(
+    candidates: EvaluatedCandidate[],
+  ): Promise<EvaluatedCandidate[]> {
+    if (candidates.length <= 1) return candidates;
+    if (candidates.length === 2) return candidates; // 2 个同时触发是可接受的
+
+    // 构建一个"世界上下文查询"：当前时间 + 用户最近活动摘要
+    const worldQuery = this.buildWorldContextQuery();
+
+    try {
+      const queryVector = await this.semanticRecall.embedText(worldQuery);
+
+      // 对每个候选角色，用其获胜维度的描述 + 最近对话主题构建 embedding
+      const scored = await Promise.all(
+        candidates.map(async (c) => {
+          const charQuery = this.buildCharacterContextQuery(c);
+          try {
+            const charVector = await this.semanticRecall.embedText(charQuery);
+            const score = cosineSimilarity(queryVector, charVector);
+            return { candidate: c, score };
+          } catch {
+            return { candidate: c, score: c.urgeResult.maxScore }; // fallback 到 urge score
+          }
+        }),
+      );
+
+      scored.sort((a, b) => b.score - a.score);
+      // 取 top 2，但要求语义相关度 > 0.5
+      const winners = scored
+        .filter((s) => s.score > 0.5)
+        .slice(0, 2)
+        .map((s) => s.candidate);
+
+      if (winners.length === 0) {
+        // 如果 embedding 都不相关，fallback 到 urge score 最高的 1 个
+        return [candidates.sort((a, b) => b.urgeResult.maxScore - a.urgeResult.maxScore)[0]];
+      }
+
+      return winners;
+    } catch (error) {
+      this.logger.warn('Embedding 语义筛选失败，fallback 到 urge score', error);
+      return candidates
+        .sort((a, b) => b.urgeResult.maxScore - a.urgeResult.maxScore)
+        .slice(0, 2);
+    }
+  }
+
+  private buildWorldContextQuery(): string {
+    const now = new Date();
+    const hour = now.getHours();
+    const timeOfDay =
+      hour < 6 ? '深夜' : hour < 9 ? '早晨' : hour < 12 ? '上午' : hour < 14 ? '中午' : hour < 18 ? '下午' : hour < 22 ? '晚上' : '深夜';
+
+    return `当前时间：${timeOfDay}。用户可能正在做什么？什么话题最相关？`;
+  }
+
+  private buildCharacterContextQuery(c: EvaluatedCandidate): string {
+    const dimLabels: Record<string, string> = {
+      emotionalRegulation: '情绪调节需要倾诉',
+      rewardSeeking: '渴望正向互动和反馈',
+      relationshipMaintenance: '想维系关系保持联系',
+      informationSharing: '有有趣内容想分享',
+      identityVerification: '想确认自己在对方心里的位置',
+    };
+    const dimLabel = dimLabels[c.urgeResult.winningDimension ?? ''] ?? '想联系用户';
+    const hoursSince = c.lastContactAt
+      ? Math.round((Date.now() - c.lastContactAt.getTime()) / (1000 * 60 * 60))
+      : '很久';
+
+    return `${c.character.name} ${dimLabel}，距离上次联系 ${hoursSince} 小时，亲密度 ${c.character.intimacyLevel}`;
+  }
+
+  // ── 消息生成与投递 ──────────────────────────────────────────
+
+  private async triggerProactiveMessage(
+    winner: EvaluatedCandidate,
+  ): Promise<boolean> {
+    // 确保语义记忆缓存已加载
+    try {
+      await this.characterSemanticMemory.load(winner.character);
+    } catch {
+      // 加载失败不阻塞
     }
 
-    // 5. 获取对话历史与可见窗口，让主动消息接得上之前的余温
     const threadContext =
-      await this.chatService.getDirectThreadContextForCharacter(char.id, {
+      await this.chatService.getDirectThreadContextForCharacter(winner.character.id, {
         historyLimit: 10,
       });
 
-    // 6. 生成主动消息
     const messageResult = await this.messageGenerator.generate({
-      profile,
-      winningDimension: urgeResult.winningDimension!,
-      urgeScores: urgeResult.scores,
+      profile: winner.profile!,
+      winningDimension: winner.urgeResult.winningDimension!,
+      urgeScores: winner.urgeResult.scores,
       conversationHistory: threadContext.history,
-      conversationId: convId,
-      conversationTitle: conv?.title?.trim() || char.name,
+      conversationId: winner.convId,
+      conversationTitle: winner.conv?.title?.trim() || winner.character.name,
       usageContext: {
         surface: 'app',
         scene: 'proactive_message',
         scopeType: 'conversation',
-        scopeId: convId,
-        scopeLabel: char.name,
-        characterId: char.id,
-        characterName: char.name,
-        conversationId: convId,
+        scopeId: winner.convId,
+        scopeLabel: winner.character.name,
+        characterId: winner.character.id,
+        characterName: winner.character.name,
+        conversationId: winner.convId,
       },
-      lastContactAt: conv?.lastActivityAt ?? null,
+      lastContactAt: winner.lastContactAt,
       visibleCutoff: threadContext.visibleCutoff,
     });
 
-    // 7. 投递消息
     await this.chatGateway.sendProactiveMessage(
-      convId,
-      char.id,
-      char.name,
+      winner.convId,
+      winner.character.id,
+      winner.character.name,
       messageResult.result.text,
     );
 
-    // 8. 记录审计日志
     await this.logRepo.save({
-      characterId: char.id,
-      characterName: char.name,
-      conversationId: convId,
-      winningDimension: urgeResult.winningDimension!,
-      urgeScores: urgeResult.scores,
-      maxScore: urgeResult.maxScore,
-      threshold: urgeResult.threshold,
+      characterId: winner.character.id,
+      characterName: winner.character.name,
+      conversationId: winner.convId,
+      winningDimension: winner.urgeResult.winningDimension!,
+      urgeScores: winner.urgeResult.scores,
+      maxScore: winner.urgeResult.maxScore,
+      threshold: winner.urgeResult.threshold,
       messageText: messageResult.result.text,
       tokensUsed: messageResult.result.tokensUsed,
       model: messageResult.result.model,
     });
 
     this.logger.log(
-      `[Proactive] ${char.name} 主动触发: ${urgeResult.winningDimension}(${urgeResult.maxScore.toFixed(2)})`,
+      `[Proactive] ${winner.character.name} 主动触发: ${winner.urgeResult.winningDimension}(${winner.urgeResult.maxScore.toFixed(2)})`,
     );
 
-    return {
-      triggered: true,
-      dimension: urgeResult.winningDimension!,
-      score: urgeResult.maxScore,
-    };
+    return true;
   }
 
-  // ── Cooldown 检查 ──────────────────────────────────────────────
-
-  private async isOnCooldown(char: CharacterEntity): Promise<boolean> {
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-
-    // 今日已发送数量
-    const todayCount = await this.logRepo.count({
-      where: {
-        characterId: char.id,
-        createdAt: MoreThan(todayStart),
-      },
-    });
-
-    // 每日上限
-    const dailyLimit =
-      char.activityFrequency === 'high'
-        ? 3
-        : char.activityFrequency === 'low'
-          ? 1
-          : 2;
-    if (todayCount >= dailyLimit) return true;
-
-    // 最近一条是否在 2h 内
-    const lastLog = await this.logRepo.findOne({
-      where: { characterId: char.id },
-      order: { createdAt: 'DESC' },
-    });
-    if (lastLog) {
-      const hoursSince =
-        (Date.now() - lastLog.createdAt.getTime()) / (1000 * 60 * 60);
-      if (hoursSince < 2) return true;
-    }
-
-    return false;
-  }
-
-  // ── Conversation 元数据 ─────────────────────────────────────────
+  // ── Conversation 元数据 ─────────────────────────────────────
 
   private async getConversationMeta(convId: string): Promise<{
     lastContactAt: Date | null;
@@ -238,9 +321,6 @@ export class ProactiveEngineService {
     if (!conv) {
       return { lastContactAt: null, messageCount: 0, lastReplySatisfaction: 0 };
     }
-
-    // 简化的消息计数
-    // 实际可以从 MessageEntity 计数，但这里先简化
     return {
       lastContactAt: conv.lastActivityAt,
       messageCount: 0,

@@ -311,6 +311,16 @@ export interface PersonalityProfile {
     sleepQuality: number;
     updatedAt: string;
   };
+
+  /** 角色级语义记忆文本（向量在运行时计算） */
+  semanticMemoryTexts?: Array<{
+    id: string;
+    text: string;
+    category: string;
+    timestamp: string;
+    importance: number;
+    sourceConversationId?: string;
+  }>;
 }
 
 export interface ChatMessage {
