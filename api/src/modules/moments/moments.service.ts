@@ -24,6 +24,7 @@ import { FeedService } from '../feed/feed.service';
 import { CyberAvatarService } from '../cyber-avatar/cyber-avatar.service';
 import { ReminderRuntimeService } from '../reminder-runtime/reminder-runtime.service';
 import { ChatService } from '../chat/chat.service';
+import { ConversationSemanticRecallService } from '../chat/conversation-semantic-recall.service';
 import {
   normalizeMomentMediaDisplayName,
   normalizeOptionalPositiveNumber,
@@ -113,6 +114,7 @@ export class MomentsService implements OnModuleInit {
     private readonly cyberAvatar: CyberAvatarService,
     private readonly reminderRuntime: ReminderRuntimeService,
     private readonly chatService: ChatService,
+    private readonly semanticRecall: ConversationSemanticRecallService,
     @InjectRepository(MomentPostEntity)
     private postRepo: Repository<MomentPostEntity>,
     @InjectRepository(MomentCommentEntity)
@@ -1183,6 +1185,27 @@ export class MomentsService implements OnModuleInit {
         const recentCommentContext = await this.buildMomentRecentCommentContext(
           post.id,
         );
+        const semanticRecallSection = threadContext.conversation
+          ? await this.semanticRecall.buildPromptSection({
+              conversationId: threadContext.conversation.id,
+              conversationTitle:
+                threadContext.conversation.title?.trim() || char.name,
+              queryMessages: [
+                [
+                  `朋友圈内容：${observation.summary}`,
+                  recentCommentContext
+                    ? `最近评论区：\n${recentCommentContext}`
+                    : '',
+                  '如果这条朋友圈会让你想起更早的私聊前情、共同经历或没聊完的话题，请召回那些真正相关的片段。',
+                ]
+                  .filter(Boolean)
+                  .join('\n'),
+              ],
+              recentHistory: threadContext.history,
+              visibleCutoff: threadContext.visibleCutoff,
+              speakerScope: 'user_and_character',
+            })
+          : null;
         const reply = await this.ai.generateReply({
           profile,
           conversationHistory: threadContext.history,
@@ -1197,6 +1220,9 @@ export class MomentsService implements OnModuleInit {
             lastChatAt:
               threadContext.lastOwnerMessageAt ?? threadContext.lastActivityAt,
           },
+          extraSystemPromptSections: semanticRecallSection
+            ? [semanticRecallSection]
+            : undefined,
           usageContext: {
             surface: 'app',
             scene: 'moment_comment_generate',
@@ -1232,6 +1258,28 @@ export class MomentsService implements OnModuleInit {
         const recentCommentContext = await this.buildMomentRecentCommentContext(
           post.id,
         );
+        const semanticRecallSection = threadContext.conversation
+          ? await this.semanticRecall.buildPromptSection({
+              conversationId: threadContext.conversation.id,
+              conversationTitle:
+                threadContext.conversation.title?.trim() || char.name,
+              queryMessages: [
+                [
+                  `朋友圈内容：${observation.summary}`,
+                  `对方评论：${commentText}`,
+                  recentCommentContext
+                    ? `最近评论区：\n${recentCommentContext}`
+                    : '',
+                  '如果这条回评会牵出更早的私聊上下文、梗、旧话头或关系暗线，请只召回真正相关的片段。',
+                ]
+                  .filter(Boolean)
+                  .join('\n'),
+              ],
+              recentHistory: threadContext.history,
+              visibleCutoff: threadContext.visibleCutoff,
+              speakerScope: 'user_and_character',
+            })
+          : null;
 
         const reply = await this.ai.generateReply({
           profile,
@@ -1247,6 +1295,9 @@ export class MomentsService implements OnModuleInit {
             lastChatAt:
               threadContext.lastOwnerMessageAt ?? threadContext.lastActivityAt,
           },
+          extraSystemPromptSections: semanticRecallSection
+            ? [semanticRecallSection]
+            : undefined,
           usageContext: {
             surface: 'app',
             scene: 'moment_comment_generate',

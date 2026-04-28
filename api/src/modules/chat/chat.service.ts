@@ -867,6 +867,7 @@ export class ChatService {
     history: ChatMessage[];
     lastOwnerMessageAt?: Date;
     lastActivityAt?: Date;
+    visibleCutoff?: Date;
   }> {
     const userFacingConversations = filterUserFacingConversations(
       await this.convRepo.find({
@@ -905,6 +906,7 @@ export class ChatService {
       lastActivityAt:
         normalizedConversation.lastActivityAt ??
         normalizedConversation.updatedAt,
+      visibleCutoff: this.getVisibleMessageCutoff(normalizedConversation),
     };
   }
 
@@ -1317,7 +1319,7 @@ export class ChatService {
     const semanticRecallSection = await this.semanticRecall.buildPromptSection({
       conversationId: convId,
       conversationTitle: input.entity.title,
-      ownerTurnMessages: input.ownerTurnMessages,
+      queryMessages: input.ownerTurnMessages,
       recentHistory: input.replyConversationHistory,
       visibleCutoff: this.getVisibleMessageCutoff(input.entity),
     });

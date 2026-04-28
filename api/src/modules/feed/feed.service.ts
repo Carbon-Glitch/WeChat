@@ -24,6 +24,7 @@ import type {
 } from '../moments/moment-media.types';
 import { MomentPostEntity } from '../moments/moment-post.entity';
 import { ChatService } from '../chat/chat.service';
+import { ConversationSemanticRecallService } from '../chat/conversation-semantic-recall.service';
 
 type FeedSurface = 'feed' | 'channels';
 type FeedChannelHomeSection = 'recommended' | 'friends' | 'following' | 'live';
@@ -138,6 +139,7 @@ export class FeedService implements OnModuleInit {
     private readonly socialService: SocialService,
     private readonly cyberAvatar: CyberAvatarService,
     private readonly chatService: ChatService,
+    private readonly semanticRecall: ConversationSemanticRecallService,
   ) {}
 
   async onModuleInit() {
@@ -969,6 +971,27 @@ export class FeedService implements OnModuleInit {
         const recentCommentContext = await this.buildFeedRecentCommentContext(
           post.id,
         );
+        const semanticRecallSection = threadContext.conversation
+          ? await this.semanticRecall.buildPromptSection({
+              conversationId: threadContext.conversation.id,
+              conversationTitle:
+                threadContext.conversation.title?.trim() || char.name,
+              queryMessages: [
+                [
+                  `${post.surface === 'channels' ? '视频号' : '广场动态'}内容：${observation.summary}`,
+                  recentCommentContext
+                    ? `最近评论区：\n${recentCommentContext}`
+                    : '',
+                  '如果这条动态会让你联想到你们更早的私聊前情、共享兴趣或没接完的话头，只召回真正相关的片段。',
+                ]
+                  .filter(Boolean)
+                  .join('\n'),
+              ],
+              recentHistory: threadContext.history,
+              visibleCutoff: threadContext.visibleCutoff,
+              speakerScope: 'user_and_character',
+            })
+          : null;
         const reply = await this.ai.generateReply({
           profile,
           conversationHistory: threadContext.history,
@@ -985,6 +1008,9 @@ export class FeedService implements OnModuleInit {
             lastChatAt:
               threadContext.lastOwnerMessageAt ?? threadContext.lastActivityAt,
           },
+          extraSystemPromptSections: semanticRecallSection
+            ? [semanticRecallSection]
+            : undefined,
           usageContext: {
             surface: 'app',
             scene: 'feed_comment_generate',

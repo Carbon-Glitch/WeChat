@@ -37,6 +37,7 @@ import { FollowupRuntimeService } from '../followup-runtime/followup-runtime.ser
 import { ReminderRuntimeService } from '../reminder-runtime/reminder-runtime.service';
 import { CyberAvatarService } from '../cyber-avatar/cyber-avatar.service';
 import { SelfAgentService } from '../self-agent/self-agent.service';
+import { ProactiveEngineService } from '../proactive-engine/proactive-engine.service';
 import {
   WORLD_NEWS_BULLETIN_GENERATION_KIND,
   WORLD_NEWS_DESK_CHARACTER_ID,
@@ -114,6 +115,7 @@ export class SchedulerService {
     private readonly reminderRuntimeService: ReminderRuntimeService,
     private readonly cyberAvatar: CyberAvatarService,
     private readonly selfAgentService: SelfAgentService,
+    private readonly proactiveEngine: ProactiveEngineService,
   ) {}
 
   @Cron('*/5 * * * *')
@@ -364,6 +366,15 @@ export class SchedulerService {
       'trigger_memory_proactive_messages',
       () => this.handleTriggerMemoryProactiveMessages(),
       'Failed to trigger proactive messages',
+    );
+  }
+
+  @Cron('*/10 * * * *')
+  async triggerProactiveEngine() {
+    await this.runScheduledJob(
+      'trigger_proactive_engine',
+      () => this.handleTriggerProactiveEngine(),
+      'Failed to trigger proactive engine',
     );
   }
 
@@ -1140,6 +1151,14 @@ export class SchedulerService {
         },
       ),
     };
+  }
+
+  private async handleTriggerProactiveEngine(): Promise<TrackedJobResult> {
+    const result = await this.proactiveEngine.evaluateAndTrigger();
+    const summary = `evaluated=${result.evaluated}, triggered=${result.triggered}${
+      result.details.length ? `, details=${result.details.join('; ')}` : ''
+    }`;
+    return { summary };
   }
 
   private async handleTriggerMemoryProactiveMessages(): Promise<TrackedJobResult> {

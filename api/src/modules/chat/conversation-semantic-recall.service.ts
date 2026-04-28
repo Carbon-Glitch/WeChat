@@ -47,9 +47,10 @@ export class ConversationSemanticRecallService {
   async buildPromptSection(input: {
     conversationId: string;
     conversationTitle: string;
-    ownerTurnMessages: string[];
+    queryMessages: string[];
     recentHistory: ChatMessage[];
     visibleCutoff?: Date;
+    speakerScope?: 'user_only' | 'user_and_character';
   }): Promise<string | null> {
     const apiKey = this.resolveApiKey();
     if (!apiKey) {
@@ -57,11 +58,11 @@ export class ConversationSemanticRecallService {
       return null;
     }
 
-    const normalizedOwnerTurn = input.ownerTurnMessages
+    const normalizedQuery = input.queryMessages
       .map((message) => sanitizeAiText(message).trim())
       .filter(Boolean)
       .join('\n');
-    if (normalizedOwnerTurn.length < 8) {
+    if (normalizedQuery.length < 8) {
       return null;
     }
 
@@ -70,6 +71,7 @@ export class ConversationSemanticRecallService {
       conversationTitle: input.conversationTitle,
       visibleCutoff: input.visibleCutoff,
       recentHistory: input.recentHistory,
+      speakerScope: input.speakerScope ?? 'user_only',
     });
     if (candidates.length < 2) {
       return null;
@@ -77,7 +79,7 @@ export class ConversationSemanticRecallService {
 
     try {
       const queryVector = await this.embedText(
-        buildEmbeddingQueryText(normalizedOwnerTurn),
+        buildEmbeddingQueryText(normalizedQuery),
         apiKey,
       );
       const scored = await Promise.all(
@@ -146,6 +148,7 @@ export class ConversationSemanticRecallService {
     conversationTitle: string;
     recentHistory: ChatMessage[];
     visibleCutoff?: Date;
+    speakerScope: 'user_only' | 'user_and_character';
   }): Promise<SemanticRecallSnippet[]> {
     const messages = (
       await this.messageRepo.find({
@@ -180,7 +183,10 @@ export class ConversationSemanticRecallService {
       index += 1
     ) {
       const message = messagesWithoutRecent[index];
-      if (message.senderType !== 'user') {
+      if (
+        message.senderType === 'system' ||
+        (input.speakerScope === 'user_only' && message.senderType !== 'user')
+      ) {
         continue;
       }
 

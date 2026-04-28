@@ -128,6 +128,15 @@ export const SCHEDULER_JOB_DEFINITIONS = [
     enabled: true,
   },
   {
+    id: 'trigger_proactive_engine',
+    name: '五维动机主动引擎',
+    cadence: '*/10 * * * *',
+    description:
+      '基于神经科学五维动机模型评估角色主动冲动，触发真实心理驱动的主动消息。',
+    nextRunHint: '每 10 分钟',
+    enabled: true,
+  },
+  {
     id: 'update_recent_memory_daily',
     name: '近期摘要日更',
     cadence: '0 3 * * *',
