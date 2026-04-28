@@ -143,7 +143,9 @@ export type ChatBehaviorMode =
   | 'BURST'
   | 'VULNERABLE'
   | 'IGNORE'
-  | 'RETRACT';
+  | 'RETRACT'
+  | 'SILENT'
+  | 'ESSAY';
 
 export type StructuredSocialIntent =
   | 'engage'
@@ -310,6 +312,16 @@ export interface PersonalityProfile {
     dailyAgenda: string[];
     sleepQuality: number;
     updatedAt: string;
+  };
+
+  /** 知识边界：角色不懂的领域，防止全知全能 */
+  knowledgeBoundary?: {
+    /** 角色擅长的领域 */
+    expertDomains: string[];
+    /** 角色完全不懂的领域（会诚实说"不清楚"） */
+    ignorantDomains: string[];
+    /** 角色的信息源限制（如"没上过大学""不关注体育"） */
+    infoSourceLimits: string[];
   };
 
   /** 角色级语义记忆文本（向量在运行时计算） */

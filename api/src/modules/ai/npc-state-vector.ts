@@ -111,12 +111,12 @@ const StructuredDeliveryCueSchema = z
 
 export const StructuredReplyPlanSchema = z.object({
   behavior: z
-    .enum(['NORMAL', 'COLD', 'BURST', 'VULNERABLE', 'IGNORE', 'RETRACT'])
-    .describe('本轮外显聊天模式。IGNORE 表示已读不回，messages 必须为空。'),
+    .enum(['NORMAL', 'COLD', 'BURST', 'VULNERABLE', 'IGNORE', 'RETRACT', 'SILENT', 'ESSAY'])
+    .describe('本轮外显聊天模式。SILENT=沉默(发句号/表情包表示无语但不晾着用户)，ESSAY=表达欲爆发写小作文(100-300字)，IGNORE=已读不回(messages为空)，其他为常规模式。'),
   messages: z
-    .array(z.string().min(1).max(180))
-    .max(4)
-    .describe('角色真正发出的消息。BURST 可拆 2-4 条，普通情况 1 条。'),
+    .array(z.string().min(1).max(40))
+    .max(5)
+    .describe('角色真正发出的消息。BURST可拆2-5条，NORMAL通常1条，SILENT发1条"。"或"…"或" "，ESSAY不受20字限制可发1条长文。真人的回复经常只有2-5个字：哈哈、确实、笑死、？、嗯嗯。严禁长段落（ESSAY除外）。'),
   stateDelta: z
     .object({
       M_Dopamine: boundedDelta,
@@ -243,13 +243,19 @@ export function normalizeStructuredReplyPlan(
   value: StructuredReplyPlan,
 ): StructuredReplyPlan {
   const behavior = value.behavior;
+  const maxMessages =
+    behavior === 'IGNORE' ? 0
+    : behavior === 'BURST' ? 5
+    : behavior === 'ESSAY' ? 1
+    : behavior === 'SILENT' ? 1
+    : 2;
   const messages =
     behavior === 'IGNORE'
       ? []
       : value.messages
           .map((message) => message.trim())
           .filter(Boolean)
-          .slice(0, behavior === 'BURST' ? 4 : 2);
+          .slice(0, maxMessages);
 
   return {
     behavior,

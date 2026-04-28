@@ -233,7 +233,7 @@ export function planChatReplyDelivery(input: {
     vulnerabilityTriggers: traits?.vulnerabilityTriggers,
   });
   const shouldDecorate =
-    replyText.length > 0 &&
+    (replyText.length > 0 || behavior === 'SILENT') &&
     behavior !== 'IGNORE' &&
     !context.hasExplicitRichReply;
   const ambientSceneAffinity = shouldDecorate
@@ -327,6 +327,7 @@ function resolveEffectiveBehavior(input: {
   chatHabits?: Partial<ChatHabits>;
   semanticSignal: ReturnType<typeof deriveSemanticSignal>;
 }): ChatBehaviorMode {
+  // AI Agent 已决定的行为直接保留（包含 SILENT / ESSAY）
   if (input.requestedBehavior !== 'NORMAL') {
     return input.requestedBehavior;
   }
@@ -339,6 +340,37 @@ function resolveEffectiveBehavior(input: {
   const busyActivity =
     input.currentActivity === 'working' ||
     input.currentActivity === 'commuting';
+
+  // ========== 激素驱动的极端行为（优先于常规决策）==========
+
+  // ESSAY：表达欲达到极致 → 绕过字数限制发小作文
+  const expressivity =
+    input.state.M_Dopamine * 0.45 +
+    input.state.M_Oxytocin * 0.35 +
+    input.semanticSignal.shareDrive * 0.2;
+  if (
+    expressivity > 0.72 &&
+    input.state.M_FearOfLoss < 0.5 &&
+    [...input.replyText].length > 40
+  ) {
+    return 'ESSAY';
+  }
+
+  // SILENT：压力大 + 没动力 + 不想聊，但不晾着用户（发句号/表情包）
+  const suppression =
+    input.state.M_Cortisol * 0.5 +
+    (1 - input.state.M_Dopamine) * 0.3 +
+    (1 - input.state.M_Availability) * 0.2;
+  if (
+    suppression > 0.68 &&
+    input.semanticSignal.tone !== 'comfort' &&
+    input.semanticSignal.tone !== 'share' &&
+    shortPing
+  ) {
+    return 'SILENT';
+  }
+
+  // ========== 原有习惯层决策 ==========
 
   if (
     input.semanticSignal.tone === 'stall' &&
@@ -467,8 +499,14 @@ export function splitReplyTextsForDelivery(input: {
   maxChunks?: number;
   maxChunkLength?: number;
 }) {
+  // SILENT / ESSAY 不分割：SILENT 只发一个符号，ESSAY 直接发长文
+  if (input.behavior === 'SILENT' || input.behavior === 'ESSAY') {
+    const trimmed = input.text.trim();
+    return trimmed ? [trimmed] : [];
+  }
+
   const maxChunks = Math.max(1, input.maxChunks ?? 3);
-  const maxChunkLength = Math.max(12, input.maxChunkLength ?? 34);
+  const maxChunkLength = Math.max(8, input.maxChunkLength ?? 22);
   const explicitParts = input.text
     .split('||SPLIT||')
     .map((part) => part.trim())
@@ -589,6 +627,18 @@ function resolveTypingConfig(input: {
     };
   }
 
+  // SILENT：发个符号/句号，很快（300-1200ms）
+  if (input.behavior === 'SILENT') {
+    return {
+      enabled: true,
+      msPerChar: 80,
+      speedMultiplier: 0.6 + input.rng() * 0.3,
+      minMs: 250,
+      maxMs: 1_200,
+      stickerMs: 180,
+    };
+  }
+
   let speedMultiplier = 1;
   switch (input.behavior) {
     case 'BURST':
@@ -602,6 +652,10 @@ function resolveTypingConfig(input: {
       break;
     case 'RETRACT':
       speedMultiplier *= 1.08;
+      break;
+    case 'ESSAY':
+      // 小作文像在认真组织语言，打字稍慢
+      speedMultiplier *= 1.15;
       break;
     default:
       break;
@@ -647,15 +701,19 @@ function resolveTypingConfig(input: {
   const maxMs =
     input.behavior === 'BURST'
       ? 4_200
-      : input.responseLength === 'long'
-        ? 8_400
-        : 7_200;
+      : input.behavior === 'ESSAY'
+        ? 18_000 // 小作文可以打很久，像在认真写
+        : input.responseLength === 'long'
+          ? 8_400
+          : 7_200;
+  const essayMinMs = input.behavior === 'ESSAY' ? 2_500 : minMs;
+  const essayMsPerChar = input.behavior === 'ESSAY' ? 160 : 120; // 小作文每字符更慢
 
   return {
     enabled: true,
-    msPerChar: 120,
+    msPerChar: essayMsPerChar,
     speedMultiplier: speedMultiplier * responseLengthFactor * jitter,
-    minMs,
+    minMs: essayMinMs,
     maxMs,
     stickerMs: input.behavior === 'BURST' ? 180 : 320,
   };
@@ -846,6 +904,7 @@ function resolveStickerProbability(input: {
 
   if (input.behavior === 'BURST') probability += 0.14;
   if (input.behavior === 'VULNERABLE') probability += 0.08;
+  if (input.behavior === 'SILENT') probability += 0.35; // SILENT 主要靠表情包表达
   if (input.behavior === 'RETRACT') probability += 0.05;
   if (input.behavior === 'COLD') probability -= 0.04;
   if (input.state.M_Dopamine > 0.78) probability += 0.06;

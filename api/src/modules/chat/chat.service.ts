@@ -1479,7 +1479,8 @@ export class ChatService {
       });
     }
     const normalizedAssistantReplyText =
-      aiReplyResult?.structuredPlan?.behavior === 'IGNORE'
+      aiReplyResult?.structuredPlan?.behavior === 'IGNORE' ||
+      aiReplyResult?.structuredPlan?.behavior === 'SILENT'
         ? ''
         : resolveAssistantReplyText({
             text: assistantReplyText,
@@ -1518,7 +1519,8 @@ export class ChatService {
       traits: orchestrationTraits,
     });
     const effectiveAssistantReplyText =
-      replyDeliveryPlan.behavior === 'IGNORE'
+      replyDeliveryPlan.behavior === 'IGNORE' ||
+      replyDeliveryPlan.behavior === 'SILENT'
         ? ''
         : normalizedAssistantReplyText;
     orchestrationContext.replyText = effectiveAssistantReplyText;
@@ -1555,7 +1557,7 @@ export class ChatService {
     }
 
     const results: Message[] = [];
-    if (effectiveAssistantReplyText) {
+    if (effectiveAssistantReplyText || supplementalSticker) {
       const assistantReply = await this.createAssistantReplyMessages({
         conversationId: convId,
         characterId: charId,

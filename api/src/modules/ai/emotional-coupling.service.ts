@@ -118,23 +118,31 @@ export class EmotionalCouplingService {
       if (sem.preferredReplyDepth === 'brief') score -= 0.04;
     }
 
-    // D. NPC 自身行为反馈
+    // D. NPC 自身行为反馈（情绪权重提升）
     const behavior = input.assistantReplyPlan?.behavior;
     switch (behavior) {
       case 'IGNORE':
-        score -= 0.4;
+        score -= 0.5;
+        break;
+      case 'SILENT':
+        // SILENT 是压抑的反馈，NPC 自己也不爽
+        score -= 0.3;
         break;
       case 'COLD':
-        score -= 0.25;
+        score -= 0.35;
         break;
       case 'BURST':
-        score += 0.12;
+        score += 0.18;
+        break;
+      case 'ESSAY':
+        // 小作文是表达欲的极致释放，高满足
+        score += 0.22;
         break;
       case 'VULNERABLE':
-        score += 0.2;
+        score += 0.28;
         break;
       case 'RETRACT':
-        score -= 0.15;
+        score -= 0.2;
         break;
     }
 
@@ -152,45 +160,54 @@ export class EmotionalCouplingService {
     input: EmotionalCouplingInput,
   ): Partial<NpcStateVector> {
     const d: Partial<NpcStateVector> = {};
+    const b = input.assistantReplyPlan?.behavior;
 
-    // 多巴胺：正向 RPE → 上升，负向 → 下降
-    if (satisfaction > 0.2) d.M_Dopamine = clampDelta(satisfaction * 0.18);
-    else if (satisfaction < -0.2) d.M_Dopamine = clampDelta(satisfaction * 0.12);
+    // 情绪烈度乘数：极端行为让激素变化更剧烈
+    const intensityMultiplier =
+      b === 'ESSAY' || b === 'VULNERABLE' ? 1.6
+      : b === 'BURST' ? 1.35
+      : b === 'SILENT' || b === 'COLD' ? 1.3
+      : b === 'IGNORE' ? 1.5
+      : 1.0;
 
-    // 皮质醇：应激 → 上升，安抚 → 下降
-    if (satisfaction < -0.25) d.M_Cortisol = clampDelta(Math.abs(satisfaction) * 0.2);
-    else if (satisfaction > 0.3) d.M_Cortisol = clampDelta(-satisfaction * 0.1);
+    // 多巴胺：正向 RPE → 上升，负向 → 下降（幅度提升）
+    if (satisfaction > 0.15) d.M_Dopamine = clampDelta(satisfaction * 0.22 * intensityMultiplier);
+    else if (satisfaction < -0.15) d.M_Dopamine = clampDelta(satisfaction * 0.16 * intensityMultiplier);
 
-    // 催产素：深度互动/脆弱暴露 → 上升
-    if (input.assistantReplyPlan?.behavior === 'VULNERABLE' || satisfaction > 0.4) {
-      d.M_Oxytocin = clampDelta(0.12);
+    // 皮质醇：应激 → 上升，安抚 → 下降（幅度提升）
+    if (satisfaction < -0.2) d.M_Cortisol = clampDelta(Math.abs(satisfaction) * 0.26 * intensityMultiplier);
+    else if (satisfaction > 0.25) d.M_Cortisol = clampDelta(-satisfaction * 0.14 * intensityMultiplier);
+
+    // 催产素：深度互动/脆弱暴露/小作文 → 上升（幅度提升）
+    if (b === 'VULNERABLE' || b === 'ESSAY' || satisfaction > 0.35) {
+      d.M_Oxytocin = clampDelta(0.16 * intensityMultiplier);
     }
-    if (satisfaction < -0.4) d.M_Oxytocin = clampDelta(-0.08);
+    if (satisfaction < -0.35) d.M_Oxytocin = clampDelta(-0.12 * intensityMultiplier);
 
-    // 血清素：被认可 → 上升
-    if (satisfaction > 0.3) d.M_Serotonin = clampDelta(0.08);
-    else if (satisfaction < -0.35) d.M_Serotonin = clampDelta(-0.12);
+    // 血清素：被认可 → 上升（幅度提升）
+    if (satisfaction > 0.25) d.M_Serotonin = clampDelta(0.12 * intensityMultiplier);
+    else if (satisfaction < -0.3) d.M_Serotonin = clampDelta(-0.16 * intensityMultiplier);
 
-    // 信任：渐进积累
-    if (satisfaction > 0.2 && state.M_Trust < 0.85) d.M_Trust = clampDelta(0.04);
-    if (satisfaction < -0.3 && state.M_Trust > 0.2) d.M_Trust = clampDelta(-0.06);
+    // 信任：渐进积累（加快速率）
+    if (satisfaction > 0.15 && state.M_Trust < 0.85) d.M_Trust = clampDelta(0.06 * intensityMultiplier);
+    if (satisfaction < -0.25 && state.M_Trust > 0.2) d.M_Trust = clampDelta(-0.08 * intensityMultiplier);
 
-    // 价值感
-    if (satisfaction > 0.3) d.M_Value = clampDelta(0.05);
-    else if (satisfaction < -0.3) d.M_Value = clampDelta(-0.07);
+    // 价值感（幅度提升）
+    if (satisfaction > 0.25) d.M_Value = clampDelta(0.08 * intensityMultiplier);
+    else if (satisfaction < -0.25) d.M_Value = clampDelta(-0.1 * intensityMultiplier);
 
     // 可得性预期
     const delay = input.lastUserReplyDelayMs;
     if (delay !== undefined) {
-      if (delay < 60_000) d.M_Availability = clampDelta(0.04);
-      else if (delay > 300_000) d.M_Availability = clampDelta(-0.05);
+      if (delay < 60_000) d.M_Availability = clampDelta(0.05 * intensityMultiplier);
+      else if (delay > 300_000) d.M_Availability = clampDelta(-0.07 * intensityMultiplier);
     }
 
-    // 患得患失
-    if (satisfaction < -0.3 && state.M_FearOfLoss > 0.4) {
-      d.M_FearOfLoss = clampDelta(0.1);
-    } else if (satisfaction > 0.3) {
-      d.M_FearOfLoss = clampDelta(-0.06);
+    // 患得患失（幅度提升）
+    if (satisfaction < -0.25 && state.M_FearOfLoss > 0.35) {
+      d.M_FearOfLoss = clampDelta(0.14 * intensityMultiplier);
+    } else if (satisfaction > 0.25) {
+      d.M_FearOfLoss = clampDelta(-0.08 * intensityMultiplier);
     }
 
     return d;
@@ -202,11 +219,13 @@ export class EmotionalCouplingService {
     let cost = 0.04;
     cost += Math.min(0.08, input.userMessageLength / 2500);
     const b = input.assistantReplyPlan?.behavior;
-    if (b === 'VULNERABLE') cost += 0.06;
-    if (b === 'BURST') cost += 0.04;
+    if (b === 'VULNERABLE') cost += 0.08;
+    if (b === 'ESSAY') cost += 0.07;
+    if (b === 'BURST') cost += 0.05;
     if (b === 'COLD') cost += 0.03;
+    if (b === 'SILENT') cost += 0.02;
     cost += Math.min(0.08, input.conversationHistoryLength / 120);
-    return Math.min(0.3, cost);
+    return Math.min(0.35, cost);
   }
 
   private buildRationale(

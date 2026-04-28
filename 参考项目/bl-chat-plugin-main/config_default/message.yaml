@@ -1,0 +1,115 @@
+pluginSettings:
+  enabled: true
+  botName: 哈基米
+  groupHistory: true
+  emojiEnabled: true
+  useTools: true
+  concurrentLimit: 3
+  triggerPrefixes:
+    - 哈基米
+  excludeMessageTypes:
+    - file
+  allowedGroups:
+    - "973682389"
+  enableGroupWhitelist: true
+  whitelistRejectMsg: 本群未开启此功能哦~
+  groupMaxMessages: 100
+  groupChatMemoryDays: 1
+  maxToolRounds: 5
+  conversationTrackingEnabled: false
+  conversationTrackingTimeout: 2
+  conversationTrackingThrottle: 3
+  batchJudgmentDelay: 10
+  providers: oneapi
+  systemContent: 你的名字叫哈基米，你是一个热心的群友，可以热心的解决群友的问题，文明的和群友聊天
+  forcedAvatarMode: true
+  trackAiConfig: {
+    trackAiUrl: https://api.openai.com/v1/chat/completions,
+    trackAiModel: gpt-4o-mini,
+    trackAiApikey: sk-xxxxx
+  }
+  toolsAiConfig: {
+    toolsAiUrl: https://api.openai.com/v1/chat/completions,
+    toolsAiModel: gemini-2.5-flash,
+    toolsAiApikey: sk-xxxxx
+  }
+  chatAiConfig: {
+    chatApiUrl: https://api.openai.com/v1/chat/completions,
+    chatApiModel: gemini-2.5-pro,
+    chatApiKey: sk-xxxxx
+  }
+  imageEditAiConfig: {
+    imageEditApiUrl: https://api.openai.com/v1/chat/completions,
+    imageEditApiModel: gemini-3-pro-image-preview,
+    imageEditApiKey: sk-xxxxx
+  }
+  analysisAiConfig: {
+    analysisApiUrl: https://api.openai.com/v1/chat/completions,
+    analysisApiModel: gemini-3-pro-preview,
+    analysisApiKey: sk-xxxxx
+  }
+  searchAiConfig: {
+    searchApiUrl: https://api.openai.com/v1/chat/completions,
+    searchApiModel: deepseek-r1-search,
+    searchApiKey: sk-xxxxx
+  }
+  memoryAiConfig: {
+    memoryAiUrl: https://api.openai.com/v1/chat/completions,
+    memoryAiModel: gpt-4o-mini,
+    memoryAiApikey: sk-xxxxx
+  }
+  emotionSystem:
+    enabled: true
+    decayRate: 0.02
+    eventWeights:
+      praised: 0.1
+      scolded: -0.15
+      ignored: -0.05
+      mentioned: 0.05
+  memorySystem:
+    enabled: false
+    maxFactsPerUser: 100
+    maxFactsPerGroup: 50
+    importanceThreshold: 0.3
+    memoryDecayDays: 7
+  expressionLearning:
+    enabled: true
+    minWordFrequency: 3
+    maxWords: 50
+    blockedWords: []
+    aiLearningEnabled: true
+    aiLearningMessageThreshold: 50
+  knowledgeSystem:
+    enabled: false
+    topN: 10
+    threshold: 0.35
+  embeddingAiConfig:
+    embeddingApiUrl: https://api.openai.com/v1/embeddings
+    embeddingApiModel: text-embedding-3-small
+    embeddingApiKey: sk-xxxxx
+  openai_tool_choice: auto
+  oneapi_tools:
+    - likeTool
+    - pokeTool
+    - googleImageAnalysisTool
+    - aiMindMapTool
+    - bananaTool
+    - bingImageSearchTool
+    - changeCardTool
+    - chatHistoryTool
+    - githubRepoTool
+    - googleImageEditTool
+    - jinyanTool
+    - qqZoneTool
+    - searchInformationTool
+    - searchMusicTool
+    - searchVideoTool
+    - videoAnalysisTool
+    - voiceTool
+    - webParserTool
+    - reactionTool
+    - memberInfoTool
+    - recallTool
+    - reminderTool
+  githubToken: ""
+  qqMusicToken: ""
