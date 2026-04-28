@@ -242,10 +242,11 @@ export const DEFAULT_NEED_DISCOVERY_CONFIG: NeedDiscoveryConfig = {
 - 不要生成真实名人
 - 不要生成"万能顾问"型角色
 - 不要过度客气，不要用（动作）、[旁白]、*动作*，也不要像系统推荐
+- name 字段绝对不要是典型的中文人名（如"沈知遥"、"陈熙"、"苏晚"这种姓氏+名字的格式），必须是网名/昵称/艺名/ID
 
 【要】
-- 名字要像微信好友：可以用网名、艺名、昵称、英文名、带符号的id，不要用太正式的真名
-- 后台真名（realName）可以和显示名不同，也可以相同
+- name 必须是网名、艺名、昵称、英文名或带符号的ID，绝对不能是现实人名。例如："小夜"、"霓虹废墟"、"404NotFound"、"K-117"、"薄荷糖"、"深夜放映员"
+- realName 可以是中文真名或英文名，可以和 name 相同也可以不同。如果 name 是网名，realName 可以是一个普通的现实人名
 - 要有至少一个"让人想追问"的点（narrativeHook）
 - 语言风格要符合角色设定，不要千篇一律的"先共情再给建议"
 - 聊天习惯要有辨识度
@@ -260,8 +261,8 @@ export const DEFAULT_NEED_DISCOVERY_CONFIG: NeedDiscoveryConfig = {
 
 只输出 JSON，不要输出其他内容。所有字段都必须有值，不要留空字符串，用合理的默认值填充：
 {
-  "name": "网名或昵称，不要真名，2-8个字",
-  "realName": "后台真名，可以是中文名或英文名，可以和name相同",
+  "name": "必须是网名/昵称/艺名/ID，禁止中文人名格式（如'沈知遥'、'陈熙'、'苏晚'）。严格模仿以下示例风格：'霓虹废墟'、'K-117'、'薄荷糖'、'小夜'、'404NotFound'、'深海放映员'、'咸鱼酱'、'量子猫'、'Momo'、'不睡星人'",
+  "realName": "后台真名，可以是中文人名或英文名，如：'林晓雨'、'Alex Chen'。可以和 name 相同",
   "avatarEmoji": "一个emoji",
   "relationship": "与用户的关系描述，有趣一点，10-20字",
   "relationshipType": "friend|family|expert|mentor|custom",
