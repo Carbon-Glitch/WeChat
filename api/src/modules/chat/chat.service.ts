@@ -28,7 +28,6 @@ import {
   applyNpcStateDelta,
   buildInitialNpcStateVector,
   normalizeNpcStateVector,
-  decayNpcStateVector,
 } from '../ai/npc-state-vector';
 import { WorldOwnerService } from '../auth/world-owner.service';
 import { REMINDER_CHARACTER_ID } from '../characters/reminder-character';
@@ -101,6 +100,7 @@ import { MediaInsightJobService } from './media-insight-job.service';
 import { buildDocumentPromptExcerpt } from './document-chunk-selection';
 import { resolveGeneratedAttachmentHistoryText } from './assistant-attachment-history';
 import { describeAttachmentForDisplay } from './attachment-semantic-text';
+import { ConversationSemanticRecallService } from './conversation-semantic-recall.service';
 import {
   buildAmbientImagePrompt,
   findKeywordStickerMatch,
@@ -247,6 +247,7 @@ export class ChatService {
     @Inject(forwardRef(() => ReplyArtifactJobService))
     private readonly replyArtifactJobs: ReplyArtifactJobService,
     private readonly mediaInsightJobs: MediaInsightJobService,
+    private readonly semanticRecall: ConversationSemanticRecallService,
     private readonly emotionalCoupling: EmotionalCouplingService,
     private readonly socialLedgerUpdater: SocialLedgerUpdaterService,
     @InjectRepository(ConversationEntity)
@@ -1313,9 +1314,17 @@ export class ChatService {
       attachment: input.resolvedInput.attachment,
       semantics: turnSemantics,
     });
+    const semanticRecallSection = await this.semanticRecall.buildPromptSection({
+      conversationId: convId,
+      conversationTitle: input.entity.title,
+      ownerTurnMessages: input.ownerTurnMessages,
+      recentHistory: input.replyConversationHistory,
+      visibleCutoff: this.getVisibleMessageCutoff(input.entity),
+    });
     const extraSystemPromptSections = [
       ...replyModalities.promptSections,
       ...turnReplyGuidance.promptSections,
+      ...(semanticRecallSection ? [semanticRecallSection] : []),
     ];
     let selfAgentWorkspaceSections: string[] = [];
     if (
@@ -1382,7 +1391,11 @@ export class ChatService {
         turnSemantics,
         conversationHistoryLength: input.replyConversationHistory.length,
         lastUserReplyDelayMs: input.entity.lastActivityAt
-          ? Math.max(0, input.sourceMessageCreatedAt.getTime() - input.entity.lastActivityAt.getTime())
+          ? Math.max(
+              0,
+              input.sourceMessageCreatedAt.getTime() -
+                input.entity.lastActivityAt.getTime(),
+            )
           : undefined,
         usageContext: {
           surface: 'app',
@@ -1432,7 +1445,11 @@ export class ChatService {
         turnSemantics,
         conversationHistoryLength: input.replyConversationHistory.length,
         lastUserReplyDelayMs: input.entity.lastActivityAt
-          ? Math.max(0, input.sourceMessageCreatedAt.getTime() - input.entity.lastActivityAt.getTime())
+          ? Math.max(
+              0,
+              input.sourceMessageCreatedAt.getTime() -
+                input.entity.lastActivityAt.getTime(),
+            )
           : undefined,
         usageContext: {
           surface: 'app',
@@ -1714,9 +1731,7 @@ export class ChatService {
           );
         }
       } catch (e) {
-        this.logger.warn(
-          `[SocialLedger] ${character.name} 更新失败: ${e}`,
-        );
+        this.logger.warn(`[SocialLedger] ${character.name} 更新失败: ${e}`);
       }
     }
 

@@ -52,6 +52,7 @@ import { CharacterEntity } from '../characters/character.entity';
 import { ReplyArtifactJobService } from './reply-artifact-job.service';
 import { MediaInsightJobService } from './media-insight-job.service';
 import { DocumentExtractionService } from './document-extraction.service';
+import { ConversationSemanticRecallService } from './conversation-semantic-recall.service';
 
 @Module({
   imports: [
@@ -91,6 +92,7 @@ import { DocumentExtractionService } from './document-extraction.service';
     FavoritesService,
     SearchActivityService,
     MessageRemindersService,
+    ConversationSemanticRecallService,
     DigitalHumanCallsService,
     MockDigitalHumanProviderAdapter,
     VoiceCallsService,
@@ -121,6 +123,7 @@ import { DocumentExtractionService } from './document-extraction.service';
     FavoritesService,
     SearchActivityService,
     MessageRemindersService,
+    ConversationSemanticRecallService,
   ],
 })
 export class ChatModule {}
