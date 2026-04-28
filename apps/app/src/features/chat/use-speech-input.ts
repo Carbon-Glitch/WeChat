@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { msg } from "@lingui/macro";
 import {
   resolveSpeechRecognitionLocale,
@@ -280,12 +280,12 @@ export function useSpeechInput({
     recordingStartedAtRef.current = null;
   };
 
-  const stopMediaTracks = () => {
+  const stopMediaTracks = useCallback(() => {
     mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
     mediaStreamRef.current = null;
-  };
+  }, []);
 
-  const cancel = useEffectEvent(() => {
+  const teardownLiveInput = useCallback(() => {
     mediaStartRequestIdRef.current += 1;
     shouldUploadRecordingRef.current = false;
 
@@ -299,21 +299,31 @@ export function useSpeechInput({
       mediaRecorderRef.current &&
       mediaRecorderRef.current.state !== "inactive"
     ) {
-      mediaRecorderRef.current.stop();
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        stopMediaTracks();
+      }
     } else {
       stopMediaTracks();
     }
 
     mediaRecorderRef.current = null;
     recordedChunksRef.current = [];
+    recognitionFinalTextRef.current = "";
+    recordingStartedAtRef.current = null;
+  }, [stopMediaTracks]);
+
+  const cancel = useCallback(() => {
+    teardownLiveInput();
     resetState();
-  });
+  }, [teardownLiveInput]);
 
   useEffect(() => {
     return () => {
-      cancel();
+      teardownLiveInput();
     };
-  }, [cancel]);
+  }, [teardownLiveInput]);
 
   useEffect(() => {
     if (mode !== "voice" || status !== "listening") {
