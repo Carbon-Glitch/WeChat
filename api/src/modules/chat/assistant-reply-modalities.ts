@@ -37,6 +37,10 @@ type AssistantReplyCapabilityProfile = {
 const CHAT_REPLY_PREFIX_PATTERN = /^\[\[chat_reply:[^\]]+\]\]\n?/;
 const INLINE_MENTION_PATTERN = /(^|\s)@[\p{L}\p{N}_-]{1,40}/gu;
 const TERMINAL_PUNCTUATION_PATTERN = /[。！？!?]$/u;
+const LEADING_IMAGE_STAGE_DIRECTION_PATTERN =
+  /^(?:[（(][^()（）\n]{0,120}(?:发|来|甩|递|补|给).{0,24}(?:图|图片|照片|自拍|近照|侧脸)[^()（）\n]{0,120}[)）]\s*)+/u;
+const LEADING_IMAGE_ACTION_PATTERN =
+  /^(?:(?:\*{1,2}|【)?(?:发|来|甩|递|补|给).{0,24}(?:图|图片|照片|自拍|近照)(?:给你|过去|来了)?(?:\*{1,2}|】)?[\s：:，,。]*)+/u;
 
 export function shouldCreateVoiceReplyFromAttachment(
   input: AssistantReplyTargetMessage,
@@ -226,6 +230,8 @@ export function normalizeAssistantReplyTextForModalities(
   }
 
   const stripped = normalized
+    .replace(LEADING_IMAGE_STAGE_DIRECTION_PATTERN, '')
+    .replace(LEADING_IMAGE_ACTION_PATTERN, '')
     .replace(/!\[[^\]]*]\([^)]+\)/g, ' ')
     .replace(/attachment:[^) \n]+/gi, ' ')
     .trim();

@@ -109,14 +109,45 @@ const StructuredDeliveryCueSchema = z
   })
   .default(DELIVERY_CUE_DEFAULTS);
 
+const StructuredImageIntentSchema = z
+  .object({
+    prompt: z
+      .string()
+      .min(8)
+      .max(320)
+      .describe(
+        '真正用于文生图的提示词，必须指向要发出的那张图片本身，而不是聊天解释。',
+      ),
+    caption: z
+      .string()
+      .min(1)
+      .max(40)
+      .optional()
+      .describe('图片配文，可选，保持微信聊天口吻。'),
+  })
+  .optional();
+
 export const StructuredReplyPlanSchema = z.object({
   behavior: z
-    .enum(['NORMAL', 'COLD', 'BURST', 'VULNERABLE', 'IGNORE', 'RETRACT', 'SILENT', 'ESSAY'])
-    .describe('本轮外显聊天模式。SILENT=沉默(发句号/表情包表示无语但不晾着用户)，ESSAY=表达欲爆发写小作文(100-300字)，IGNORE=已读不回(messages为空)，其他为常规模式。'),
+    .enum([
+      'NORMAL',
+      'COLD',
+      'BURST',
+      'VULNERABLE',
+      'IGNORE',
+      'RETRACT',
+      'SILENT',
+      'ESSAY',
+    ])
+    .describe(
+      '本轮外显聊天模式。SILENT=沉默(发句号/表情包表示无语但不晾着用户)，ESSAY=表达欲爆发写小作文(100-300字)，IGNORE=已读不回(messages为空)，其他为常规模式。',
+    ),
   messages: z
     .array(z.string().min(1).max(40))
     .max(5)
-    .describe('角色真正发出的消息。BURST可拆2-5条，NORMAL通常1条，SILENT发1条"。"或"…"或" "，ESSAY不受20字限制可发1条长文。真人的回复经常只有2-5个字：哈哈、确实、笑死、？、嗯嗯。严禁长段落（ESSAY除外）。'),
+    .describe(
+      '角色真正发出的消息。BURST可拆2-5条，NORMAL通常1条，SILENT发1条"。"或"…"或" "，ESSAY不受20字限制可发1条长文。真人的回复经常只有2-5个字：哈哈、确实、笑死、？、嗯嗯。严禁长段落（ESSAY除外）。',
+    ),
   stateDelta: z
     .object({
       M_Dopamine: boundedDelta,
@@ -136,6 +167,9 @@ export const StructuredReplyPlanSchema = z.object({
     .describe('一句话说明状态变化原因，不要暴露给用户。'),
   deliveryCue: StructuredDeliveryCueSchema.describe(
     '面向执行层的轻量语义信号，用来决定节奏、表情和顺手分享感。',
+  ),
+  imageIntent: StructuredImageIntentSchema.describe(
+    '只有当你真的想给用户发一张生成图片时才填写。messages 里不要再用括号假装“发了一张图”。',
   ),
 });
 
@@ -244,11 +278,15 @@ export function normalizeStructuredReplyPlan(
 ): StructuredReplyPlan {
   const behavior = value.behavior;
   const maxMessages =
-    behavior === 'IGNORE' ? 0
-    : behavior === 'BURST' ? 5
-    : behavior === 'ESSAY' ? 1
-    : behavior === 'SILENT' ? 1
-    : 2;
+    behavior === 'IGNORE'
+      ? 0
+      : behavior === 'BURST'
+        ? 5
+        : behavior === 'ESSAY'
+          ? 1
+          : behavior === 'SILENT'
+            ? 1
+            : 2;
   const messages =
     behavior === 'IGNORE'
       ? []
@@ -263,6 +301,12 @@ export function normalizeStructuredReplyPlan(
     stateDelta: sanitizeNpcStateDelta(value.stateDelta),
     stateRationale: value.stateRationale?.trim() || undefined,
     deliveryCue: sanitizeStructuredDeliveryCue(value.deliveryCue),
+    imageIntent: value.imageIntent?.prompt?.trim()
+      ? {
+          prompt: value.imageIntent.prompt.trim().slice(0, 320),
+          caption: value.imageIntent.caption?.trim() || undefined,
+        }
+      : undefined,
   };
 }
 

@@ -173,12 +173,18 @@ export interface StructuredDeliveryCue {
   visualShareIntent: number;
 }
 
+export interface StructuredImageIntent {
+  prompt: string;
+  caption?: string;
+}
+
 export interface StructuredReplyPlan {
   behavior: ChatBehaviorMode;
   messages: string[];
   stateDelta: NpcStateDelta;
   stateRationale?: string;
   deliveryCue: StructuredDeliveryCue;
+  imageIntent?: StructuredImageIntent;
 }
 
 // 角色人格画像结构

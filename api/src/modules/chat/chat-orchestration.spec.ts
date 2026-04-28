@@ -8,6 +8,7 @@ import {
 import {
   buildTurnReplyGuidance,
   createAssistantReplyModalitiesPlan,
+  normalizeAssistantReplyTextForModalities,
 } from './assistant-reply-modalities';
 
 function createSequenceRng(values: number[]) {
@@ -184,6 +185,19 @@ describe('chat orchestration helpers', () => {
     expect(guidance.promptSections.join('\n')).toContain(
       '不要默认把图中人物当成用户本人',
     );
+  });
+
+  it('strips staged image narration when a real image reply is scheduled', () => {
+    expect(
+      normalizeAssistantReplyTextForModalities(
+        '（发了一张模糊侧脸，背景是窗台和雨）\n这下信了吧？该你了。',
+        {
+          includeVoice: false,
+          imagePrompt: '一张自然真实的近照',
+          promptSections: [],
+        },
+      ),
+    ).toBe('这下信了吧？该你了。');
   });
 
   it('produces semantic sticker and image plans instead of immediate booleans', () => {

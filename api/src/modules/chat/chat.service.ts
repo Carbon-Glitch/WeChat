@@ -1485,7 +1485,12 @@ export class ChatService {
         : resolveAssistantReplyText({
             text: assistantReplyText,
             promptText: input.resolvedInput.promptText,
-            plan: replyModalities,
+            plan: {
+              ...replyModalities,
+              imagePrompt:
+                aiReplyResult?.structuredPlan?.imageIntent?.prompt ??
+                replyModalities.imagePrompt,
+            },
             fallbackText: '收到。',
           });
     const orchestrationContext: ChatOrchestrationContext = {
@@ -1500,7 +1505,11 @@ export class ChatService {
       currentActivity: chatContext.currentActivity,
       replyText: normalizedAssistantReplyText,
       hasExplicitRichReply:
-        replyModalities.includeVoice || Boolean(replyModalities.imagePrompt),
+        replyModalities.includeVoice ||
+        Boolean(
+          aiReplyResult?.structuredPlan?.imageIntent?.prompt ??
+          replyModalities.imagePrompt,
+        ),
       now: new Date(),
     };
     const orchestrationTraits: CharacterOrchestrationTraits = {
@@ -1565,6 +1574,7 @@ export class ChatService {
         text: effectiveAssistantReplyText,
         behavior: replyDeliveryPlan.behavior,
         modalities: replyModalities,
+        explicitImagePrompt: aiReplyResult?.structuredPlan?.imageIntent?.prompt,
         supplementalSticker,
         ambientImagePrompt,
         replyFormatting: turnReplyGuidance.replyFormatting,
@@ -1754,16 +1764,21 @@ export class ChatService {
     // 5. 编码语义记忆（异步，失败不影响主流程）
     if (turnContext && character) {
       try {
-        await this.characterSemanticMemory.addConversationTurnMemory(character.id, {
-          userMessage: turnContext.userMessageText,
-          assistantReply: turnContext.assistantReplyText,
-          turnSemantics: turnContext.turnSemantics,
-          conversationId: turnContext.usageContext?.conversationId,
-        });
+        await this.characterSemanticMemory.addConversationTurnMemory(
+          character.id,
+          {
+            userMessage: turnContext.userMessageText,
+            assistantReply: turnContext.assistantReplyText,
+            turnSemantics: turnContext.turnSemantics,
+            conversationId: turnContext.usageContext?.conversationId,
+          },
+        );
         // 持久化记忆文本到 profile
         character.profile = {
           ...character.profile,
-          semanticMemoryTexts: this.characterSemanticMemory.getSerializable(character.id),
+          semanticMemoryTexts: this.characterSemanticMemory.getSerializable(
+            character.id,
+          ),
         };
       } catch (e) {
         this.logger.warn(`[SemanticMemory] ${character.name} 编码失败: ${e}`);
@@ -1939,6 +1954,7 @@ export class ChatService {
     text: string;
     behavior?: ChatBehaviorMode;
     modalities: AssistantReplyModalitiesPlan;
+    explicitImagePrompt?: string;
     supplementalSticker?: MessageAttachment;
     ambientImagePrompt?: string;
     replyFormatting?: {
@@ -2027,7 +2043,9 @@ export class ChatService {
       });
     }
     const deferredImagePrompt =
-      input.modalities.imagePrompt ?? input.ambientImagePrompt;
+      input.explicitImagePrompt ??
+      input.modalities.imagePrompt ??
+      input.ambientImagePrompt;
     const deferredImageReply = deferredImagePrompt
       ? {
           conversationId: input.conversationId,

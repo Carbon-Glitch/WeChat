@@ -8,9 +8,11 @@ import {
   assistant,
   run,
   system,
+  tool,
   user,
   type AgentInputItem,
   type OutputGuardrail,
+  type RunContext,
 } from '@openai/agents';
 import OpenAI from 'openai';
 import { z } from 'zod';
@@ -41,6 +43,15 @@ const BubbleNaturalnessSchema = z.object({
   rationale: z.string().max(160),
   recommendation: z.enum(['keep', 'retry_with_fewer_bubbles']),
 });
+
+const ImageSharePlannerInputSchema = z.object({
+  shareKind: z.enum(['selfie', 'instant_photo', 'scene', 'proof', 'mood']),
+  reason: z.string().min(1).max(120),
+  subjectHint: z.string().max(80).optional(),
+  moodHint: z.string().max(80).optional(),
+});
+
+type ImageSharePlannerInput = z.infer<typeof ImageSharePlannerInputSchema>;
 
 type BubbleNaturalnessOutput = z.infer<typeof BubbleNaturalnessSchema>;
 
@@ -224,6 +235,9 @@ export class ChatTurnAgentService {
             '如果 behavior 是 NORMAL/BURST，每条消息最多20字，总字数不超过50字。',
             '如果 behavior 是 ESSAY，可以写 100-300 字，不受20字限制。',
             '如果 behavior 是 SILENT，messages 必须是 ["."] 或 ["…"] 或 [" "]，表示无语但不想晾着对方。',
+            '如果你判断这轮应该真的发一张生成图片，而不是只用文字假装，请调用 plan_image_share 工具来准备图片提示词，并把返回的 prompt 写进 imageIntent.prompt。',
+            '只有在你真的要发图片附件时才填写 imageIntent。不要在 messages 里写“（发了一张……）”“[图片]”这种舞台说明冒充发图。',
+            '当用户发来照片、现场图、证明图，然后用“该你了”“轮到你了”“你也来一张”这类社交语气把球踢回来时，如果角色会顺手回图，就调用 plan_image_share。',
             '如果要 BURST，必须让每条气泡都像真人会单独发出去的一条消息。',
             '每条消息都必须语义完整、独立成立。',
             '不要输出只剩逗号、顿号、连接词、铺垫词的半截气泡。',
@@ -241,6 +255,7 @@ export class ChatTurnAgentService {
         },
         outputType: StructuredReplyPlanSchema,
         outputGuardrails: [outputGuardrail],
+        tools: [this.createImageSharePlannerTool()],
       });
 
       try {
@@ -352,6 +367,56 @@ export class ChatTurnAgentService {
         };
       },
     };
+  }
+
+  private createImageSharePlannerTool() {
+    const shareLabels: Record<ImageSharePlannerInput['shareKind'], string> = {
+      selfie: '自然真实的自拍或近照',
+      instant_photo: '随手拍的即时照片',
+      scene: '眼前场景或所在环境的现场照片',
+      proof: '用来回应对方、证明自己确实在场的照片',
+      mood: '氛围感照片',
+    };
+
+    return tool<typeof ImageSharePlannerInputSchema, BeatPlanAgentContext>({
+      name: 'plan_image_share',
+      description:
+        '当角色决定这轮要真的发一张图片附件时调用，返回更适合文生图的图片提示词。',
+      parameters: ImageSharePlannerInputSchema,
+      execute: (
+        input: ImageSharePlannerInput,
+        runContext: RunContext<BeatPlanAgentContext>,
+      ) => {
+        const context = runContext.context;
+        const shareLabel = shareLabels[input.shareKind];
+        const recentTurn = context.ownerTurnMessages
+          .map((message) => message.trim())
+          .filter(Boolean)
+          .slice(-3)
+          .join(' / ');
+
+        return {
+          prompt: [
+            `${context.profileName}，${shareLabel}。`,
+            `当前关系：${context.relationship}。`,
+            context.currentActivity?.trim()
+              ? `当前状态或活动：${context.currentActivity.trim()}。`
+              : '',
+            `发图动机：${input.reason}。`,
+            input.subjectHint?.trim()
+              ? `主体重点：${input.subjectHint.trim()}。`
+              : '',
+            input.moodHint?.trim()
+              ? `氛围要求：${input.moodHint.trim()}。`
+              : '',
+            recentTurn ? `这轮聊天语境：${recentTurn}。` : '',
+            '要求：真实微信聊天里会顺手发出来的照片质感，克制自然，不要二次元，不要海报感，不要拼贴，不要文字水印。',
+          ]
+            .filter(Boolean)
+            .join(' '),
+        };
+      },
+    });
   }
 
   private async runWithEphemeralSession<TContext>(input: {
