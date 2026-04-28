@@ -304,7 +304,7 @@ export function DiscoverPage() {
     setSceneMessage("");
     setFeedCommentDrafts({});
     setSuccessNotice("");
-  }, [baseUrl, resetComposeDraft]);
+  }, [baseUrl]);
 
   useEffect(() => {
     if (!desktopPathMismatch) {

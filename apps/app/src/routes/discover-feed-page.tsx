@@ -251,7 +251,7 @@ export function DiscoverFeedPage() {
     setNoticeActionLabel(null);
     setNoticeAction(null);
     setNotice("");
-  }, [baseUrl, resetComposeDraft]);
+  }, [baseUrl]);
 
   useEffect(() => {
     setFavoriteSourceIds(readDesktopFavorites().map((item) => item.sourceId));
@@ -340,16 +340,7 @@ export function DiscoverFeedPage() {
       }),
       replace: true,
     });
-  }, [
-    desktopPathMismatch,
-    desktopSelectedPostId,
-    isDesktopLayout,
-    navigate,
-    normalizedHash,
-    routeSelectionAlreadySynced,
-    safeReturnHash,
-    safeReturnPath,
-  ]);
+  }, [desktopPathMismatch, desktopSelectedPostId, isDesktopLayout, navigate, normalizedHash, routeSelectionAlreadySynced, safeReturnHash, safeReturnPath]);
 
   function focusComposer() {
     if (typeof document === "undefined") {

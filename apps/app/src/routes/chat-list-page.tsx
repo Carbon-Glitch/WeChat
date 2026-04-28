@@ -3,6 +3,7 @@ import {
   useEffect,
   lazy,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -75,6 +76,7 @@ import { buildCreateGroupRouteHash } from "../lib/create-group-route-state";
 import { useAppRuntimeConfig } from "../runtime/runtime-config-store";
 import {
   ConversationListItemLink,
+  canConversationBeMarkedUnread,
   type ConversationListEntry,
 } from "../features/chat/conversation-list-item";
 

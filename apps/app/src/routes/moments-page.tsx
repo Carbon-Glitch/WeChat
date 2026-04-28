@@ -328,7 +328,7 @@ export function MomentsPage() {
     setNoticeActionLabel(null);
     setNoticeAction(null);
     setNotice("");
-  }, [baseUrl, resetComposeDraft]);
+  }, [baseUrl]);
 
   useEffect(() => {
     setFavoriteSourceIds(readDesktopFavorites().map((item) => item.sourceId));
@@ -407,16 +407,7 @@ export function MomentsPage() {
       hash: currentRouteHash || undefined,
       replace: true,
     });
-  }, [
-    currentRouteHash,
-    isDesktopLayout,
-    isDesktopMomentsRoute,
-    navigate,
-    normalizedHash,
-    pathname,
-    syncedRouteSelectedAuthorId,
-    desktopMomentsPath,
-  ]);
+  }, [currentRouteHash, isDesktopLayout, isDesktopMomentsRoute, navigate, normalizedHash, pathname, syncedRouteSelectedAuthorId, desktopMomentsPath]);
 
   useEffect(() => {
     if (
@@ -440,14 +431,7 @@ export function MomentsPage() {
       }),
       replace: true,
     });
-  }, [
-    isDesktopLayout,
-    isDesktopMomentsRoute,
-    navigate,
-    routeSelectedMomentId,
-    syncedRouteSelectedAuthorId,
-    desktopMomentsPath,
-  ]);
+  }, [isDesktopLayout, isDesktopMomentsRoute, navigate, routeSelectedMomentId, syncedRouteSelectedAuthorId, desktopMomentsPath]);
 
   useEffect(() => {
     if (
@@ -473,17 +457,7 @@ export function MomentsPage() {
       hash: nextHash,
       replace: true,
     });
-  }, [
-    isDesktopLayout,
-    navigate,
-    normalizedHash,
-    pathname,
-    routeSelectedAuthorId,
-    routeSelectedMomentId,
-    safeReturnHash,
-    safeReturnPath,
-    syncedRouteSelectedAuthorId,
-  ]);
+  }, [isDesktopLayout, navigate, normalizedHash, pathname, routeSelectedAuthorId, routeSelectedMomentId, safeReturnHash, safeReturnPath, syncedRouteSelectedAuthorId]);
 
   async function handleImageFilesSelected(files: FileList | null) {
     try {

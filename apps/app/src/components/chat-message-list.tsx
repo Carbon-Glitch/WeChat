@@ -158,6 +158,7 @@ export type ChatRenderableMessage = {
   createdAt: string;
   localStatus?: ChatLocalMessageStatus;
   readAt?: string;
+  retractedAt?: string;
 };
 
 type OpenableAttachment =

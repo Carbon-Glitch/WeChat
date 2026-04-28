@@ -147,7 +147,7 @@ function MobileOfficialAccountDetailPage({ accountId }: { accountId: string }) {
 
   useEffect(() => {
     resetFollowMutation();
-  }, [accountId, baseUrl, resetFollowMutation]);
+  }, [accountId, baseUrl]);
 
   const account = accountQuery.data;
   const accountFavoriteSourceId = account ? `official-${account.id}` : null;

@@ -137,7 +137,7 @@ export function useKeyboardInset() {
       window.removeEventListener("focusin", handleFocusChange);
       window.removeEventListener("focusout", handleFocusChange);
     };
-  }, [updateInset]);
+  }, []);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform() || nativePlatform !== "android") {
@@ -184,7 +184,7 @@ export function useKeyboardInset() {
         void handle.remove();
       });
     };
-  }, [nativePlatform, updateInset]);
+  }, [nativePlatform]);
 
   return {
     keyboardInset,

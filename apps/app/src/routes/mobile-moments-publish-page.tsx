@@ -71,7 +71,7 @@ export function MobileMomentsPublishPage() {
 
   useEffect(() => {
     resetComposeDraft();
-  }, [baseUrl, resetComposeDraft]);
+  }, [baseUrl]);
 
   useEffect(() => {
     if (!isDesktopLayout) {

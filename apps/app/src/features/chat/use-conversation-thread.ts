@@ -204,12 +204,7 @@ export function useConversationThread(conversationId: string) {
     setInitialUnreadCount(activeConversation?.unreadCount ?? 0);
     setInitialUnreadCutoff(activeConversation?.lastReadAt ?? null);
     setUnreadSnapshotReady(true);
-  }, [
-    activeConversation?.lastReadAt,
-    activeConversation?.unreadCount,
-    conversationsQuery.isFetched,
-    unreadSnapshotReady,
-  ]);
+  }, [activeConversation?.lastReadAt, activeConversation?.unreadCount, conversationsQuery.isFetched, unreadSnapshotReady]);
 
   useEffect(() => {
     if (!conversationId || !unreadSnapshotReady) {
@@ -382,18 +377,7 @@ export function useConversationThread(conversationId: string) {
       }
       pendingMessageTimeoutsRef.current.clear();
     };
-  }, [
-    baseUrl,
-    clearDeliveryPresence,
-    conversationId,
-    invalidateReminderQueries,
-    isReminderConversation,
-    ownerId,
-    queryClient,
-    syncActiveConversationMessage,
-    syncActiveConversationReadState,
-    unreadSnapshotReady,
-  ]);
+  }, [baseUrl, conversationId, invalidateReminderQueries, isReminderConversation, ownerId, queryClient, syncActiveConversationMessage, syncActiveConversationReadState, unreadSnapshotReady]);
 
   useEffect(() => {
     const loadedCount = messagesQuery.data?.length ?? 0;
@@ -426,12 +410,7 @@ export function useConversationThread(conversationId: string) {
         (element.scrollHeight - pendingLoad.scrollHeight);
       element.scrollTop = nextScrollTop;
     });
-  }, [
-    messageLimit,
-    messagesQuery.data,
-    messagesQuery.isFetching,
-    scrollAnchor.ref,
-  ]);
+  }, [messageLimit, messagesQuery.data, messagesQuery.isFetching, scrollAnchor.ref]);
 
   const sendMutation = useMutation({
     mutationFn: async (input: {
@@ -731,13 +710,7 @@ export function useConversationThread(conversationId: string) {
       scrollTop: element?.scrollTop ?? 0,
     };
     setMessageLimit((current) => current + HISTORY_PAGE_SIZE);
-  }, [
-    hasOlderMessages,
-    messagesQuery.data?.length,
-    messagesQuery.isFetching,
-    scrollAnchorRef,
-    suppressNextPendingCount,
-  ]);
+  }, [hasOlderMessages, messagesQuery.data?.length, messagesQuery.isFetching, scrollAnchorRef, suppressNextPendingCount]);
 
   const loadAnchorWindow = useCallback(
     async (messageId: string) => {

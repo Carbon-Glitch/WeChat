@@ -349,16 +349,7 @@ export function DesktopSearchWorkspace({
     }
 
     return visibleResults;
-  }, [
-    activeCategory,
-    allResultPreviewSections,
-    hasKeyword,
-    messageConversationOnlyResults,
-    messageGroups,
-    officialAccountGroups,
-    officialAccountOnlyResults,
-    visibleResults,
-  ]);
+  }, [activeCategory, allResultPreviewSections, hasKeyword, messageConversationOnlyResults, messageGroups, officialAccountGroups, officialAccountOnlyResults, visibleResults]);
   const preferredAutoSelectedResultId = useMemo(() => {
     if (!hasKeyword) {
       return null;
@@ -434,19 +425,7 @@ export function DesktopSearchWorkspace({
     }
 
     return visibleResults[0]?.id ?? keyboardNavigableResults[0]?.id ?? null;
-  }, [
-    activeAllResultsSection,
-    activeCategory,
-    allResultPreviewSections,
-    groupedResults,
-    hasKeyword,
-    keyboardNavigableResults,
-    messageConversationOnlyResults,
-    messageGroups,
-    officialAccountGroups,
-    officialAccountOnlyResults,
-    visibleResults,
-  ]);
+  }, [activeAllResultsSection, activeCategory, allResultPreviewSections, groupedResults, hasKeyword, keyboardNavigableResults, messageConversationOnlyResults, messageGroups, officialAccountGroups, officialAccountOnlyResults, visibleResults]);
   const selectedResultIndex = useMemo(
     () =>
       selectedResultId
@@ -678,14 +657,7 @@ export function DesktopSearchWorkspace({
     }
 
     return `当前查看 ${searchCategoryTitles[activeCategory]}，共 ${visibleResults.length} 条结果。`;
-  }, [
-    activeCategory,
-    hasKeyword,
-    searchPending,
-    trimmedCommittedKeyword,
-    trimmedInputKeyword,
-    visibleResults.length,
-  ]);
+  }, [activeCategory, hasKeyword, searchPending, trimmedCommittedKeyword, trimmedInputKeyword, visibleResults.length]);
   const headerTitle = searchPending
     ? trimmedInputKeyword
       ? trimmedCommittedKeyword
@@ -727,13 +699,7 @@ export function DesktopSearchWorkspace({
     }
 
     return "Enter 执行搜索 · Esc 清空关键词";
-  }, [
-    keyboardFocusRegion,
-    keyboardNavigableResults.length,
-    searchPending,
-    selectedResultId,
-    trimmedInputKeyword,
-  ]);
+  }, [keyboardFocusRegion, keyboardNavigableResults.length, searchPending, selectedResultId, trimmedInputKeyword]);
   const handleScrollToTopContext = useEffectEvent(() => {
     scrollResultsToTop("smooth");
     focusSearchInput(Boolean(trimmedInputKeyword));
@@ -1055,13 +1021,7 @@ export function DesktopSearchWorkspace({
     }
 
     setActiveAllResultsSection(groupedResults[0]?.category ?? null);
-  }, [
-    activeCategory,
-    groupedResults,
-    hasKeyword,
-    scrollAllResultsSectionIntoView,
-    showPanelSpotlight,
-  ]);
+  }, [activeCategory, groupedResults, hasKeyword]);
 
   useEffect(() => {
     if (!hasKeyword || activeCategory !== "all") {
@@ -1082,7 +1042,7 @@ export function DesktopSearchWorkspace({
     return () => {
       viewport.removeEventListener("scroll", handleScroll);
     };
-  }, [activeCategory, groupedResults, hasKeyword, syncActiveAllResultsSection]);
+  }, [activeCategory, groupedResults, hasKeyword]);
 
   useEffect(() => {
     autoSelectResultRef.current = hasKeyword;

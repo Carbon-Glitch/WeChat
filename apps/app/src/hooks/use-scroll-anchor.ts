@@ -64,7 +64,7 @@ export function useScrollAnchor<T extends HTMLElement>(itemCount: number) {
     return () => {
       element.removeEventListener("scroll", handleScroll);
     };
-  }, [syncBottomState]);
+  }, []);
 
   useEffect(() => {
     const previousItemCount = previousItemCountRef.current;
@@ -102,7 +102,7 @@ export function useScrollAnchor<T extends HTMLElement>(itemCount: number) {
 
     setPendingCount((current) => current + addedCount);
     setIsAtBottom(false);
-  }, [itemCount, scrollToBottom]);
+  }, [itemCount]);
 
   return {
     ref,

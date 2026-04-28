@@ -608,14 +608,7 @@ export function ChatComposer({
         blurActiveElement();
       }
     },
-    [
-      closeMobileSpeechSheet,
-      isDesktop,
-      onSendAttachment,
-      onSendSticker,
-      showSpeechEntry,
-      speech,
-    ],
+    [closeMobileSpeechSheet, isDesktop, onSendAttachment, onSendSticker, showSpeechEntry, speech],
   );
 
   const cancelMobileSpeech = () => {
@@ -824,7 +817,7 @@ export function ChatComposer({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("pagehide", handlePageHide);
     };
-  }, [collapseMobileTransientState, isDesktop]);
+  }, [isDesktop]);
 
   useEffect(() => {
     if (
@@ -850,17 +843,7 @@ export function ChatComposer({
     if (speech.status === "idle" && !speech.canCommit) {
       closeMobileSpeechSheet();
     }
-  }, [
-    commitSpeechInput,
-    closeMobileSpeechSheet,
-    isDesktop,
-    mobileSpeechPressing,
-    mobileSpeechSheetOpen,
-    speech.canCommit,
-    speech.mode,
-    speech.status,
-    sendRecordedVoice,
-  ]);
+  }, [closeMobileSpeechSheet, isDesktop, mobileSpeechPressing, mobileSpeechSheetOpen, speech.canCommit, speech.mode, speech.status]);
 
   useEffect(() => {
     if (isDesktop || mobileSpeechMode) {
@@ -1040,13 +1023,7 @@ export function ChatComposer({
       window.removeEventListener("storage", handleFocus);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [
-    desktopPlusMenuOpen,
-    desktopPlusMenuView,
-    favoritesQuery.data,
-    isDesktop,
-    nativeDesktopFavorites,
-  ]);
+  }, [desktopPlusMenuOpen, desktopPlusMenuView, favoritesQuery.data, isDesktop, nativeDesktopFavorites]);
 
   useEffect(() => {
     return () => {
@@ -1094,14 +1071,7 @@ export function ChatComposer({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    attachmentBusy,
-    desktopScreenshotDraft,
-    desktopScreenshotShortcutHelpOpen,
-    desktopScreenshotSelectedAnnotationId,
-    handleCloseDesktopScreenshotEditor,
-    isDesktop,
-  ]);
+  }, [attachmentBusy, desktopScreenshotDraft, desktopScreenshotShortcutHelpOpen, desktopScreenshotSelectedAnnotationId, isDesktop]);
 
   useEffect(() => {
     if (
@@ -1132,13 +1102,7 @@ export function ChatComposer({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    attachmentBusy,
-    desktopScreenshotDraft,
-    handleCaptureDesktopScreenshot,
-    isDesktop,
-    onSendAttachment,
-  ]);
+  }, [attachmentBusy, desktopScreenshotDraft, isDesktop, onSendAttachment]);
 
   useEffect(() => {
     if (isDesktop && onSendAttachment && !attachmentBusy) {
@@ -1497,14 +1461,7 @@ export function ChatComposer({
     } finally {
       stream?.getTracks().forEach((track) => track.stop());
     }
-  }, [
-    attachmentBusy,
-    attachmentDraft,
-    closeDesktopPlusMenu,
-    desktopScreenshotDraft,
-    isDesktop,
-    onSendAttachment,
-  ]);
+  }, [attachmentBusy, attachmentDraft, closeDesktopPlusMenu, desktopScreenshotDraft, isDesktop, onSendAttachment]);
 
   const activateMobileSpeechFallback = () => {
     if (isDesktop || !showSpeechEntry) {
@@ -1555,12 +1512,7 @@ export function ChatComposer({
 
     handleMobileShortcutRequest(mobileShortcutRequest.action);
     onMobileShortcutHandled?.();
-  }, [
-    handleMobileShortcutRequest,
-    isDesktop,
-    mobileShortcutRequest,
-    onMobileShortcutHandled,
-  ]);
+  }, [isDesktop, mobileShortcutRequest, onMobileShortcutHandled]);
 
   const handleImageSelection = async (fileList: FileList | null) => {
     const files = [...(fileList ?? [])].slice(0, MAX_ALBUM_IMAGE_COUNT);
@@ -4275,7 +4227,7 @@ function DesktopScreenshotEditor({
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [handleEditorShortcut]);
+  }, []);
 
   useEffect(() => {
     const image = imageRef.current;

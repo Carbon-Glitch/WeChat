@@ -206,7 +206,7 @@ export function FriendMomentsPage() {
     setCommentDrafts({});
     setShowCompose(false);
     setNotice("");
-  }, [baseUrl, characterId, resetComposeDraft]);
+  }, [baseUrl, characterId]);
 
   useEffect(() => {
     if (!isDesktopLayout) {
