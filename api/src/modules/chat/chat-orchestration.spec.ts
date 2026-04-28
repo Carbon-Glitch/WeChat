@@ -3,6 +3,7 @@ import {
   resolveBuiltinStickerAttachment,
   runChatDeliveryTimeline,
   splitBurstReplyTexts,
+  splitReplyTextsForDelivery,
 } from './chat-orchestration';
 
 function createSequenceRng(values: number[]) {
@@ -93,6 +94,18 @@ describe('chat orchestration helpers', () => {
     expect(splitBurstReplyTexts(replyText)).toEqual([
       '我刚看到这个，真的有点离谱。',
       '你先别急，我马上看完再回你。',
+    ]);
+  });
+
+  it('splits long plain-text replies into chat-sized chunks even without burst mode', () => {
+    expect(
+      splitReplyTextsForDelivery({
+        text: '我这边看到了，不过这张图我先不把它默认当成你本人。画风挺像网图模板的，你要是想让我按真实感来接，我就按你自己的描述走。',
+        behavior: 'NORMAL',
+      }),
+    ).toEqual([
+      '我这边看到了，不过这张图我先不把它默认当成你本人。',
+      '画风挺像网图模板的，你要是想让我按真实感来接，我就按你自己的描述走。',
     ]);
   });
 

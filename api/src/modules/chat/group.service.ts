@@ -50,7 +50,6 @@ import { CyberAvatarService } from '../cyber-avatar/cyber-avatar.service';
 import { ReplyArtifactJobService } from './reply-artifact-job.service';
 import { MediaInsightJobService } from './media-insight-job.service';
 import { buildDocumentPromptExcerpt } from './document-chunk-selection';
-import { resolveGeneratedAttachmentHistoryText } from './assistant-attachment-history';
 import { describeAttachmentForDisplay } from './attachment-semantic-text';
 
 export interface CreateGroupDto {
@@ -246,7 +245,9 @@ export class GroupService {
         memberType: 'user',
       },
     });
-    const groupIds = dedupeIds(memberships.map((membership) => membership.groupId));
+    const groupIds = dedupeIds(
+      memberships.map((membership) => membership.groupId),
+    );
     if (!groupIds.length) {
       return [];
     }
@@ -522,9 +523,13 @@ export class GroupService {
       attachmentPayload: null,
     });
 
-    await this.replyArtifactJobs.cancelGroupJobs(groupId, 'source_message_recalled', {
-      sourceMessageId: message.id,
-    });
+    await this.replyArtifactJobs.cancelGroupJobs(
+      groupId,
+      'source_message_recalled',
+      {
+        sourceMessageId: message.id,
+      },
+    );
     await this.mediaInsightJobs.cancelGroupJobs(
       groupId,
       'source_message_recalled',
@@ -550,9 +555,13 @@ export class GroupService {
     }
 
     await this.messageRepo.delete({ id: message.id });
-    await this.replyArtifactJobs.cancelGroupJobs(groupId, 'source_message_deleted', {
-      sourceMessageId: message.id,
-    });
+    await this.replyArtifactJobs.cancelGroupJobs(
+      groupId,
+      'source_message_deleted',
+      {
+        sourceMessageId: message.id,
+      },
+    );
     await this.mediaInsightJobs.cancelGroupJobs(
       groupId,
       'source_message_deleted',
@@ -766,12 +775,13 @@ export class GroupService {
       groupId,
       userMessage,
     );
-    const plannerDecision = await this.groupReplyPlanner.selectReplyActorsForTurn({
-      members,
-      history: recentMessages,
-      currentUserContext,
-      runtimeRules,
-    });
+    const plannerDecision =
+      await this.groupReplyPlanner.selectReplyActorsForTurn({
+        members,
+        history: recentMessages,
+        currentUserContext,
+        runtimeRules,
+      });
     if (!plannerDecision.selectedActors.length) {
       return;
     }
@@ -1083,6 +1093,11 @@ export class GroupService {
     let attachmentSummary = '';
 
     if (attachment.kind === 'image') {
+      attachmentSummary = caption
+        ? `我发了一张图片，补充说明：${caption}`
+        : '我发了一张图片。';
+    } /*
+    else if ((attachment.kind as string) === '__legacy_image__') {
       const generatedImagePrompt =
         attachment.generatedContext?.imagePrompt?.trim() || '';
       const generatedImageHistoryText =
@@ -1107,7 +1122,7 @@ export class GroupService {
         attachmentSummary =
           `发来一张图片，文件名：${attachment.fileName}${dimensions}${captionText}`.trim();
       }
-    } else if (attachment.kind === 'file') {
+    } */ else if (attachment.kind === 'file') {
       const sizeText = formatGroupAttachmentSize(attachment.size);
       const captionText = caption ? `，补充说明：${caption}` : '';
       const documentExcerpt = buildDocumentPromptExcerpt({

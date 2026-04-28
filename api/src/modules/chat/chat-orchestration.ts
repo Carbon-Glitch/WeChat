@@ -447,6 +447,43 @@ export function splitBurstReplyTexts(text: string) {
   return chunks.slice(0, 3);
 }
 
+export function splitReplyTextsForDelivery(input: {
+  text: string;
+  behavior?: ChatBehaviorMode;
+}) {
+  const explicitParts = input.text
+    .split('||SPLIT||')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (explicitParts.length > 1) {
+    return input.behavior === 'BURST'
+      ? explicitParts.slice(0, 4)
+      : mergeDeliveryChunks(explicitParts, 3, 34);
+  }
+
+  if (input.behavior === 'BURST') {
+    return splitBurstReplyTexts(input.text);
+  }
+
+  const seed = input.text.trim();
+  if (!seed) {
+    return [];
+  }
+  if ([...seed].length <= 28 && !/[\n。！？!?；;，,]/u.test(seed)) {
+    return [seed];
+  }
+
+  const chunks = seed
+    .split(/(?<=[。！？!?；;，,\n])/u)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (chunks.length <= 1) {
+    return [seed];
+  }
+
+  return mergeDeliveryChunks(chunks, 3, 34);
+}
+
 export function resolveBuiltinStickerAttachment(input: {
   behavior: ChatBehaviorMode;
   mood?: ChatMoodTag;
@@ -929,6 +966,41 @@ function splitFixedLength(text: string, maxLength = 15) {
     }
   }
   return result;
+}
+
+function mergeDeliveryChunks(
+  parts: string[],
+  maxChunks: number,
+  maxChunkLength: number,
+) {
+  const merged: string[] = [];
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (!trimmed) {
+      continue;
+    }
+
+    const previous = merged.at(-1);
+    if (
+      previous &&
+      [...previous].length + [...trimmed].length <= maxChunkLength &&
+      merged.length < maxChunks
+    ) {
+      merged[merged.length - 1] = `${previous}${trimmed}`;
+      continue;
+    }
+
+    merged.push(trimmed);
+  }
+
+  if (merged.length <= maxChunks) {
+    return merged;
+  }
+
+  return [
+    ...merged.slice(0, maxChunks - 1),
+    merged.slice(maxChunks - 1).join(' '),
+  ];
 }
 
 function resolveBuiltinStickerDescriptor(input: {

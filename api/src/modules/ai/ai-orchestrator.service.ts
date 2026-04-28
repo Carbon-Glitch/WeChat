@@ -1369,7 +1369,7 @@ export class AiOrchestratorService {
         allowImageInput,
         allowAudioInput,
       );
-      if (!isGroupChat && !hasImageInput && !hasAudioInput) {
+      if (!isGroupChat && !hasAudioInput) {
         try {
           const completion = await client.chat.completions.parse({
             model: provider.model,

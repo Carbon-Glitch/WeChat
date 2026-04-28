@@ -98,7 +98,7 @@ import {
   findKeywordStickerMatch,
   planChatReplyDelivery,
   resolveBuiltinStickerAttachment,
-  splitBurstReplyTexts,
+  splitReplyTextsForDelivery,
   type CharacterOrchestrationTraits,
   type ChatOrchestrationContext,
   type ChatReplyDeliveryPlan,
@@ -1016,7 +1016,10 @@ export class ChatService {
         attachment: resolvedInput.attachment,
       },
     });
-    const extraSystemPromptSections = [...replyModalities.promptSections];
+    const extraSystemPromptSections = [
+      ...replyModalities.promptSections,
+      ...this.buildAttachmentReplyPromptSections(resolvedInput.attachment),
+    ];
     let selfAgentWorkspaceSections: string[] = [];
     if (
       isSelfConversation &&
@@ -1433,6 +1436,29 @@ export class ChatService {
     ].join('\n');
   }
 
+  private buildAttachmentReplyPromptSections(attachment?: MessageAttachment) {
+    if (!attachment || attachment.kind !== 'image') {
+      return [];
+    }
+
+    return [
+      [
+        '<image_attachment_reply_rules>',
+        '用户这轮发来的是图片消息。',
+        '优先直接看图本身，不要机械复述文件名、尺寸、分辨率或“我收到一张图”。',
+        '除非用户明确说“这是我”“像不像我”“评价我长相/自拍”，否则不要默认把图中人物当成用户本人。',
+        '如果用户只是随手发图，没有明确任务，先像真实聊天那样自然接图，再视情况简短追问，不要直接写成长篇审图报告。',
+        '</image_attachment_reply_rules>',
+      ].join('\n'),
+    ];
+  }
+
+  private buildImageAttachmentPromptText(caption?: string) {
+    return caption
+      ? `我发了一张图片，补充说明：${caption}`
+      : '我发了一张图片。';
+  }
+
   private async planAssistantReplyModalities(input: {
     characterId: string;
     message: AssistantReplyTargetMessage;
@@ -1504,14 +1530,10 @@ export class ChatService {
       >
     > = [];
 
-    // Support burst mode: split long replies by ||SPLIT|| delimiter
-    const textParts =
-      input.behavior === 'BURST'
-        ? splitBurstReplyTexts(input.text)
-        : input.text
-            .split('||SPLIT||')
-            .map((part) => part.trim())
-            .filter(Boolean);
+    const textParts = splitReplyTextsForDelivery({
+      text: input.text,
+      behavior: input.behavior,
+    });
 
     for (let i = 0; i < textParts.length; i++) {
       drafts.push({
@@ -2435,12 +2457,21 @@ export class ChatService {
       text.trim() && text.trim() !== fallbackText ? text.trim() : undefined;
 
     if (attachment.kind === 'image') {
+      return this.buildImageAttachmentPromptText(caption);
+    }
+
+    /*
+    if ((attachment.kind as string) === 'image') {
+      const imageAttachment = attachment as Extract<
+        MessageAttachment,
+        { kind: 'image' }
+      >;
       const generatedImagePrompt =
-        attachment.generatedContext?.imagePrompt?.trim() || '';
+        imageAttachment.generatedContext?.imagePrompt?.trim() || '';
       const generatedImageHistoryText =
-        resolveGeneratedAttachmentHistoryText(attachment);
+        resolveGeneratedAttachmentHistoryText(imageAttachment);
       const dimensions =
-        attachment.width && attachment.height
+        imageAttachment.width && imageAttachment.height
           ? `，尺寸 ${attachment.width}x${attachment.height}`
           : '';
       const captionText = caption ? `，补充说明：${caption}` : '';
@@ -2459,6 +2490,7 @@ export class ChatService {
       return `发来一张图片，文件名：${attachment.fileName}${dimensions}${captionText}`.trim();
     }
 
+    */
     if (attachment.kind === 'file') {
       const sizeText = formatAttachmentSize(attachment.size);
       const captionText = caption ? `，补充说明：${caption}` : '';
