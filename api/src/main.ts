@@ -39,6 +39,7 @@ async function bootstrap() {
 
   // Run seed on startup
   const dataSource = app.get(getDataSourceToken());
+  await dataSource.query('PRAGMA journal_mode = WAL;');
   await seedCharacters(dataSource);
   await ensureAiRelationshipSeed(dataSource);
   const owner = await app.get(WorldOwnerService).ensureSingleOwnerMigration();

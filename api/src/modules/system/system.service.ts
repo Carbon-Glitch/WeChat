@@ -2657,7 +2657,7 @@ export class SystemService {
       },
       database: {
         path: databasePath,
-        walEnabled: false,
+        walEnabled: true,
         connected: true,
       },
       inferenceGateway: {
