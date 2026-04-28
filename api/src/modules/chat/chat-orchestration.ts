@@ -450,15 +450,19 @@ export function splitBurstReplyTexts(text: string) {
 export function splitReplyTextsForDelivery(input: {
   text: string;
   behavior?: ChatBehaviorMode;
+  maxChunks?: number;
+  maxChunkLength?: number;
 }) {
+  const maxChunks = Math.max(1, input.maxChunks ?? 3);
+  const maxChunkLength = Math.max(12, input.maxChunkLength ?? 34);
   const explicitParts = input.text
     .split('||SPLIT||')
     .map((part) => part.trim())
     .filter(Boolean);
   if (explicitParts.length > 1) {
     return input.behavior === 'BURST'
-      ? explicitParts.slice(0, 4)
-      : mergeDeliveryChunks(explicitParts, 3, 34);
+      ? explicitParts.slice(0, Math.max(2, maxChunks))
+      : mergeDeliveryChunks(explicitParts, maxChunks, maxChunkLength);
   }
 
   if (input.behavior === 'BURST') {
@@ -481,7 +485,7 @@ export function splitReplyTextsForDelivery(input: {
     return [seed];
   }
 
-  return mergeDeliveryChunks(chunks, 3, 34);
+  return mergeDeliveryChunks(chunks, maxChunks, maxChunkLength);
 }
 
 export function resolveBuiltinStickerAttachment(input: {

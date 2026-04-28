@@ -109,6 +109,20 @@ describe('chat orchestration helpers', () => {
     ]);
   });
 
+  it('supports stricter delivery caps for ambiguous image-share replies', () => {
+    expect(
+      splitReplyTextsForDelivery({
+        text: '这张也太像手游卡面了吧。你是想让我吐槽它，还是想让我按这个感觉接着聊？',
+        behavior: 'NORMAL',
+        maxChunks: 2,
+        maxChunkLength: 22,
+      }),
+    ).toEqual([
+      '这张也太像手游卡面了吧。你是想让我吐槽它，',
+      '还是想让我按这个感觉接着聊？',
+    ]);
+  });
+
   it('produces semantic sticker and image plans instead of immediate booleans', () => {
     const plan = planChatReplyDelivery({
       context: {
