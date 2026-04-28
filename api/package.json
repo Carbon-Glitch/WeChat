@@ -28,6 +28,7 @@
                     "migration:revert":  "typeorm-ts-node-commonjs migration:revert -d src/data-source.ts"
                 },
     "dependencies":  {
+                         "@openai/agents":  "^0.8.5",
                          "@nestjs/common":  "^11.0.1",
                          "@nestjs/config":  "^4.0.3",
                          "@nestjs/core":  "^11.0.1",
@@ -55,7 +56,7 @@
                          "typeorm":  "^0.3.28",
                          "word-extractor":  "^1.0.4",
                          "yauzl":  "^2.10.0",
-                         "zod":  "^3.25.76"
+                         "zod":  "^4.3.6"
                      },
     "devDependencies":  {
                             "@eslint/eslintrc":  "^3.2.0",

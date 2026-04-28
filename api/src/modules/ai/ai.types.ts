@@ -440,6 +440,7 @@ export interface GenerateReplyOptions {
   profile: PersonalityProfile;
   conversationHistory: ChatMessage[];
   userMessage: string;
+  ownerTurnMessages?: string[];
   userMessageParts?: AiMessagePart[];
   isGroupChat?: boolean;
   otherParticipants?: PersonalityProfile[]; // 群聊中其他 AI
@@ -457,6 +458,14 @@ export interface GenerateReplyResult {
   model?: string;
   billingSource?: AiUsageBillingSource;
   structuredPlan?: StructuredReplyPlan;
+}
+
+export interface ChatTurnReadinessResult {
+  decision: 'READY' | 'HOLD';
+  confidence: number;
+  suggestedWaitMs?: number;
+  rationale?: string;
+  ownerTurnSummary?: string;
 }
 
 export type ChatTurnAttachmentIntent =

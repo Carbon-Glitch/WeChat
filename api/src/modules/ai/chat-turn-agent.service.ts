@@ -1,0 +1,443 @@
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  Agent,
+  MemorySession,
+  OpenAIResponsesModel,
+  OutputGuardrailTripwireTriggered,
+  Runner,
+  assistant,
+  run,
+  system,
+  user,
+  type AgentInputItem,
+  type OutputGuardrail,
+} from '@openai/agents';
+import OpenAI from 'openai';
+import { z } from 'zod';
+import type {
+  AiUsageContext,
+  AiUsageMetrics,
+  ChatMessage,
+  ChatTurnReadinessResult,
+  PersonalityProfile,
+  StructuredReplyPlan,
+} from './ai.types';
+import {
+  StructuredReplyPlanSchema,
+  normalizeStructuredReplyPlan,
+} from './npc-state-vector';
+
+const TurnReadinessSchema = z.object({
+  decision: z.enum(['READY', 'HOLD']),
+  confidence: z.number().min(0).max(1),
+  suggestedWaitMs: z.number().int().min(400).max(4_000).optional(),
+  rationale: z.string().max(160),
+  ownerTurnSummary: z.string().max(160).optional(),
+});
+
+const BubbleNaturalnessSchema = z.object({
+  isNatural: z.boolean(),
+  problematicIndexes: z.array(z.number().int().min(0).max(3)).max(4),
+  rationale: z.string().max(160),
+  recommendation: z.enum(['keep', 'retry_with_fewer_bubbles']),
+});
+
+type BubbleNaturalnessOutput = z.infer<typeof BubbleNaturalnessSchema>;
+
+type SharedAgentContext = {
+  profileName: string;
+  relationship: string;
+  currentActivity?: string | null;
+  conversationId?: string;
+  characterId?: string;
+  ownerTurnMessages: string[];
+  usageContext?: AiUsageContext;
+};
+
+type BeatPlanAgentContext = SharedAgentContext & {
+  systemPrompt: string;
+  retryReason?: string;
+};
+
+@Injectable()
+export class ChatTurnAgentService {
+  private readonly logger = new Logger(ChatTurnAgentService.name);
+
+  async evaluateTurnReadiness(input: {
+    client: OpenAI;
+    model: string;
+    profile: PersonalityProfile;
+    conversationHistory: ChatMessage[];
+    ownerTurnMessages: string[];
+    chatContext?: { currentActivity?: string | null };
+    usageContext?: AiUsageContext;
+  }): Promise<ChatTurnReadinessResult> {
+    const agent = new Agent<SharedAgentContext, typeof TurnReadinessSchema>({
+      name: 'Direct chat turn readiness',
+      model: new OpenAIResponsesModel(input.client, input.model),
+      modelSettings: {
+        temperature: 0.15,
+        maxTokens: 220,
+        truncation: 'auto',
+        store: false,
+        reasoning: { effort: 'minimal' },
+        text: { verbosity: 'low' },
+      },
+      instructions: (runContext) => {
+        const context = runContext.context;
+        return [
+          '你不是在替角色回复用户。',
+          '你的任务是判断：在微信式聊天里，用户这轮是不是大概率已经说完了，还是像还在继续补充。',
+          '把当前输入里的多条 user 消息视为同一个连续回合，而不是独立问题。',
+          '只有当这一轮语义已经基本闭合，角色现在回复会显得自然时，才返回 READY。',
+          '如果像是在继续铺垫、补充、修正、接着解释、刚发完图等补说明，优先返回 HOLD。',
+          '不要因为用户发得短就机械 HOLD；只有在你真觉得对方还会继续发时才 HOLD。',
+          'suggestedWaitMs 只在 HOLD 时填写，通常 700 到 2600ms，最多 4000ms。',
+          `角色：${context.profileName}；关系：${context.relationship}。`,
+          `角色当前状态：${context.currentActivity?.trim() || 'free'}。`,
+          `这轮连续消息数：${context.ownerTurnMessages.length}。`,
+        ].join('\n');
+      },
+      outputType: TurnReadinessSchema,
+    });
+
+    const result = await this.runWithEphemeralSession({
+      agent,
+      client: input.client,
+      model: input.model,
+      history: input.conversationHistory,
+      currentTurnMessages: input.ownerTurnMessages,
+      context: {
+        profileName: input.profile.name,
+        relationship: input.profile.relationship,
+        currentActivity: input.chatContext?.currentActivity,
+        conversationId: input.usageContext?.conversationId,
+        characterId: input.profile.characterId,
+        ownerTurnMessages: input.ownerTurnMessages,
+        usageContext: input.usageContext,
+      },
+      workflowName: 'chat_turn_readiness',
+      groupId: input.usageContext?.conversationId ?? input.profile.characterId,
+      traceMetadata: {
+        scene: input.usageContext?.scene ?? 'chat_turn_readiness',
+        characterId: input.profile.characterId,
+      },
+      historyLimit: 20,
+      modelSettings: {
+        temperature: 0.15,
+        maxTokens: 220,
+        truncation: 'auto',
+        store: false,
+        reasoning: { effort: 'minimal' },
+        text: { verbosity: 'low' },
+      },
+    });
+
+    const parsedOutput = TurnReadinessSchema.safeParse(result.finalOutput);
+    if (!parsedOutput.success) {
+      return {
+        decision: 'READY',
+        confidence: 0.5,
+        rationale: 'turn_readiness_empty_output',
+      };
+    }
+
+    const finalOutput = parsedOutput.data;
+    return {
+      decision: finalOutput.decision,
+      confidence: finalOutput.confidence,
+      suggestedWaitMs:
+        finalOutput.decision === 'HOLD'
+          ? (finalOutput.suggestedWaitMs ?? 1_200)
+          : undefined,
+      rationale: finalOutput.rationale,
+      ownerTurnSummary: finalOutput.ownerTurnSummary,
+    };
+  }
+
+  async planStructuredReply(input: {
+    client: OpenAI;
+    model: string;
+    profile: PersonalityProfile;
+    systemPrompt: string;
+    conversationHistory: ChatMessage[];
+    ownerTurnMessages: string[];
+    chatContext?: { currentActivity?: string | null };
+    temperature?: number;
+    usageContext?: AiUsageContext;
+  }): Promise<{
+    plan: StructuredReplyPlan;
+    usage?: AiUsageMetrics;
+    model?: string;
+  }> {
+    const context: BeatPlanAgentContext = {
+      systemPrompt: input.systemPrompt,
+      profileName: input.profile.name,
+      relationship: input.profile.relationship,
+      currentActivity: input.chatContext?.currentActivity,
+      conversationId: input.usageContext?.conversationId,
+      characterId: input.profile.characterId,
+      ownerTurnMessages: input.ownerTurnMessages,
+      usageContext: input.usageContext,
+    };
+    const sharedModelSettings = {
+      temperature: input.temperature ?? 0.85,
+      maxTokens: 700,
+      truncation: 'auto' as const,
+      store: false,
+      reasoning: { effort: 'low' as const },
+      text: { verbosity: 'low' as const },
+    };
+    const outputGuardrail = this.createBubbleNaturalnessGuardrail(
+      input.client,
+      input.model,
+    );
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const attemptContext: BeatPlanAgentContext =
+        attempt === 0
+          ? context
+          : {
+              ...context,
+              retryReason:
+                '上一版 messages 有半截句、悬空连接词或不适合单独发出的气泡。减少条数，并确保每条都能单独成立。',
+            };
+      const agent = new Agent<
+        BeatPlanAgentContext,
+        typeof StructuredReplyPlanSchema
+      >({
+        name: 'NPC beat planner',
+        model: new OpenAIResponsesModel(input.client, input.model),
+        modelSettings: sharedModelSettings,
+        instructions: (runContext) => {
+          const agentContext = runContext.context;
+          return [
+            agentContext.systemPrompt,
+            '<sdk_chat_delivery_contract>',
+            '你必须返回结构化 reply plan。',
+            'messages 是最终真正要发给用户的聊天气泡，不是段落切分结果。',
+            '把当前输入里的多条 user 消息视为同一个连续回合整体理解，不要只抓最后一句。',
+            '如果 behavior 不是 BURST，通常只返回 1 条 messages。',
+            '如果要 BURST，必须让每条气泡都像真人会单独发出去的一条消息。',
+            '每条消息都必须语义完整、独立成立。',
+            '不要输出只剩逗号、顿号、连接词、铺垫词的半截气泡。',
+            '如果 2-3 条不自然，就退回 1 条，不要为了连发而硬拆。',
+            '更像真人聊天：可以先反应，再说重点，再补一句；但不要写成小作文拆段。',
+            `角色：${agentContext.profileName}；关系：${agentContext.relationship}。`,
+            `角色当前状态：${agentContext.currentActivity?.trim() || 'free'}。`,
+            `用户这一回合连续发了 ${agentContext.ownerTurnMessages.length} 条。`,
+            agentContext.retryReason
+              ? `修正要求：${agentContext.retryReason}`
+              : '',
+            '</sdk_chat_delivery_contract>',
+          ]
+            .filter(Boolean)
+            .join('\n\n');
+        },
+        outputType: StructuredReplyPlanSchema,
+        outputGuardrails: [outputGuardrail],
+      });
+
+      try {
+        const result = await this.runWithEphemeralSession({
+          agent,
+          client: input.client,
+          model: input.model,
+          history: input.conversationHistory,
+          currentTurnMessages: input.ownerTurnMessages,
+          context: attemptContext,
+          workflowName: 'chat_beat_plan',
+          groupId:
+            input.usageContext?.conversationId ?? input.profile.characterId,
+          traceMetadata: {
+            scene: input.usageContext?.scene ?? 'chat_reply',
+            characterId: input.profile.characterId,
+            attempt: String(attempt + 1),
+          },
+          historyLimit: 28,
+          modelSettings: sharedModelSettings,
+        });
+        const parsedPlan = StructuredReplyPlanSchema.safeParse(
+          result.finalOutput,
+        );
+        const plan = parsedPlan.success
+          ? normalizeStructuredReplyPlan(parsedPlan.data)
+          : normalizeStructuredReplyPlan({
+              behavior: 'NORMAL',
+              messages: ['收到。'],
+              stateDelta: {},
+              deliveryCue: {
+                socialIntent: 'engage',
+                affectTone: 'warm',
+                visualShareIntent: 0.2,
+              },
+            });
+        return {
+          plan,
+          usage: this.toAiUsageMetrics(result.state.usage),
+          model: input.model,
+        };
+      } catch (error) {
+        if (
+          error instanceof OutputGuardrailTripwireTriggered &&
+          attempt === 0
+        ) {
+          this.logger.warn(
+            `Beat plan guardrail tripped for ${input.profile.characterId}, retrying with stricter standalone-bubble instruction.`,
+          );
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    throw new Error('Beat plan generation failed after retry');
+  }
+
+  private createBubbleNaturalnessGuardrail(
+    client: OpenAI,
+    model: string,
+  ): OutputGuardrail<typeof StructuredReplyPlanSchema, BeatPlanAgentContext> {
+    return {
+      name: 'bubble_naturalness_guardrail',
+      execute: async ({ agentOutput, context }) => {
+        const guardrailAgent = new Agent<
+          BeatPlanAgentContext,
+          typeof BubbleNaturalnessSchema
+        >({
+          name: 'Bubble naturalness guardrail',
+          model: new OpenAIResponsesModel(client, model),
+          modelSettings: {
+            temperature: 0,
+            maxTokens: 220,
+            truncation: 'auto',
+            store: false,
+            reasoning: { effort: 'minimal' },
+            text: { verbosity: 'low' },
+          },
+          instructions: (runContext) => {
+            const guardrailContext = runContext.context;
+            return [
+              '你在做微信聊天气泡质量检查，不是在继续回复用户。',
+              '判断下面这组 messages 是否适合作为真人连续发出的聊天气泡。',
+              '如果某条消息是半截句、悬空逗号、只剩连接词、明显依赖上一条才成立，就判为不自然。',
+              '像“行”“哈哈”“嗯”“晚点回你”这种本来就能独立成立的短句，不算问题。',
+              `角色：${guardrailContext.profileName}；关系：${guardrailContext.relationship}。`,
+            ].join('\n');
+          },
+          outputType: BubbleNaturalnessSchema,
+        });
+
+        const inspectionInput = [
+          '请检查这组 messages 是否自然：',
+          JSON.stringify(agentOutput.messages),
+        ].join('\n');
+        const result = await run(guardrailAgent, inspectionInput, {
+          context: context.context,
+          maxTurns: 1,
+        });
+        const parsedOutput = BubbleNaturalnessSchema.safeParse(
+          result.finalOutput,
+        );
+        const finalOutput: BubbleNaturalnessOutput | undefined =
+          parsedOutput.success ? parsedOutput.data : undefined;
+        return {
+          tripwireTriggered: finalOutput?.isNatural === false,
+          outputInfo: finalOutput,
+        };
+      },
+    };
+  }
+
+  private async runWithEphemeralSession<TContext>(input: {
+    agent: Agent<TContext, any>;
+    client: OpenAI;
+    model: string;
+    history: ChatMessage[];
+    currentTurnMessages: string[];
+    context: TContext;
+    workflowName: string;
+    groupId?: string;
+    traceMetadata?: Record<string, string>;
+    historyLimit: number;
+    modelSettings: {
+      temperature: number;
+      maxTokens: number;
+      truncation: 'auto';
+      store: boolean;
+      reasoning: { effort: 'minimal' | 'low' | 'medium' | 'high' };
+      text: { verbosity: 'low' | 'medium' | 'high' };
+    };
+  }) {
+    const session = new MemorySession({
+      initialItems: this.buildHistoryItems(input.history),
+    });
+    const runner = new Runner({
+      model: new OpenAIResponsesModel(input.client, input.model),
+      modelSettings: input.modelSettings,
+      tracingDisabled: false,
+      traceIncludeSensitiveData: false,
+      workflowName: input.workflowName,
+      groupId: input.groupId,
+      traceMetadata: input.traceMetadata,
+    });
+    return runner.run(
+      input.agent,
+      input.currentTurnMessages.map((message) => user(message)),
+      {
+        context: input.context,
+        session,
+        sessionInputCallback: (historyItems, newItems) => [
+          ...historyItems.slice(-input.historyLimit),
+          ...newItems,
+        ],
+        maxTurns: 1,
+      },
+    );
+  }
+
+  private buildHistoryItems(history: ChatMessage[]): AgentInputItem[] {
+    const items: AgentInputItem[] = [];
+    for (const message of history) {
+      const text = message.content.trim();
+      if (!text) {
+        continue;
+      }
+
+      if (message.role === 'assistant') {
+        items.push(assistant(text));
+        continue;
+      }
+      if (message.role === 'system') {
+        items.push(system(text));
+        continue;
+      }
+      items.push(user(text));
+    }
+
+    return items;
+  }
+
+  private toAiUsageMetrics(usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+    totalTokens?: number;
+  }) {
+    if (!usage) {
+      return undefined;
+    }
+
+    const metrics: AiUsageMetrics = {
+      promptTokens: usage.inputTokens,
+      completionTokens: usage.outputTokens,
+      totalTokens: usage.totalTokens,
+      raw: {
+        inputTokens: usage.inputTokens ?? 0,
+        outputTokens: usage.outputTokens ?? 0,
+        totalTokens: usage.totalTokens ?? 0,
+      },
+    };
+
+    return metrics;
+  }
+}

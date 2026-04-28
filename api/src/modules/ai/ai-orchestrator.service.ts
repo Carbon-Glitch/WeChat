@@ -17,6 +17,7 @@ import {
   AiUsageBillingSource,
   AiUsageContext,
   AiUsageMetrics,
+  ChatTurnReadinessResult,
   ChatTurnSemantics,
   GenerateReplyOptions,
   GenerateReplyResult,
@@ -26,6 +27,7 @@ import {
   AiKeyOverride,
   AiProviderAuthError,
 } from './ai.types';
+import { ChatTurnAgentService } from './chat-turn-agent.service';
 import { PromptBuilderService } from './prompt-builder.service';
 import { sanitizeAiText } from './ai-text-sanitizer';
 import {
@@ -214,6 +216,7 @@ export class AiOrchestratorService {
     private readonly replyLogicRules: ReplyLogicRulesService,
     private readonly usageLedger: AiUsageLedgerService,
     private readonly momentGenerationContext: MomentGenerationContextService,
+    private readonly chatTurnAgent: ChatTurnAgentService,
   ) {
     this.client = new OpenAI({
       apiKey: this.config.get<string>('DEEPSEEK_API_KEY'),
@@ -981,7 +984,7 @@ export class AiOrchestratorService {
       promptTokens,
       completionTokens,
       totalTokens,
-      raw: usage ? ({ ...usage } as Record<string, unknown>) : null,
+      raw: usage ? { ...usage } : null,
     };
   }
 
@@ -1461,6 +1464,67 @@ export class AiOrchestratorService {
     }
   }
 
+  private async requestReplyWithOptionalChatTurnAgent(input: {
+    provider: ResolvedProviderConfig;
+    request: PreparedReplyRequest;
+    profile: PersonalityProfile;
+    chatContext?: { currentActivity?: string; lastChatAt?: Date };
+    usageContext?: AiUsageContext;
+    ownerTurnMessages?: string[];
+  }): Promise<GenerateReplyResult> {
+    const normalizedOwnerTurnMessages = (
+      input.ownerTurnMessages?.length
+        ? input.ownerTurnMessages
+        : [input.request.currentUserMessage.content]
+    )
+      .map((message) => sanitizeAiText(message).trim())
+      .filter(Boolean);
+
+    if (
+      !this.canUseChatTurnAgent({
+        provider: input.provider,
+        isGroupChat: input.request.isGroupChat,
+        hasAudioInput: this.requestContainsAudioInput(input.request),
+        currentUserMessageParts: input.request.currentUserMessage.parts,
+      })
+    ) {
+      return this.requestReplyFromProvider(input.provider, input.request);
+    }
+
+    try {
+      const client = this.createProviderClient(input.provider);
+      const result = await this.chatTurnAgent.planStructuredReply({
+        client,
+        model: input.provider.model,
+        profile: input.profile,
+        systemPrompt: input.request.systemPrompt,
+        conversationHistory: input.request.conversationHistory,
+        ownerTurnMessages: normalizedOwnerTurnMessages,
+        chatContext: input.chatContext,
+        temperature: input.request.temperature,
+        usageContext: input.usageContext,
+      });
+      const text =
+        structuredPlanToReplyText(result.plan) ||
+        (result.plan.behavior === 'IGNORE'
+          ? ''
+          : input.request.emptyTextFallback || '收到。');
+
+      return {
+        text,
+        tokensUsed: result.usage?.totalTokens ?? 0,
+        usage: result.usage,
+        model: result.model ?? input.provider.model,
+        structuredPlan: result.plan,
+      };
+    } catch (error) {
+      this.logger.warn(
+        `Agents SDK beat plan failed, falling back to provider-native reply: ${this.extractErrorMessage(error)}`,
+      );
+      return this.requestReplyFromProvider(input.provider, input.request);
+    }
+  }
+
   async resolveRuntimeCapabilityProfile(options?: {
     override?: AiKeyOverride;
     characterId?: string | null;
@@ -1470,6 +1534,63 @@ export class AiOrchestratorService {
       characterId: options?.characterId,
     });
     return this.resolveProviderCapabilityProfile(provider);
+  }
+
+  async assessChatTurnReadiness(input: {
+    profile: PersonalityProfile;
+    conversationHistory: ChatMessage[];
+    ownerTurnMessages: string[];
+    chatContext?: { currentActivity?: string | null; lastChatAt?: Date };
+    aiKeyOverride?: AiKeyOverride;
+    usageContext?: AiUsageContext;
+  }): Promise<ChatTurnReadinessResult | undefined> {
+    const ownerTurnMessages = input.ownerTurnMessages
+      .map((message) => sanitizeAiText(message).trim())
+      .filter(Boolean);
+    if (ownerTurnMessages.length === 0) {
+      return undefined;
+    }
+
+    const provider = await this.resolveRuntimeProvider({
+      override: input.aiKeyOverride,
+      characterId: input.profile.characterId,
+    });
+    if (provider.apiStyle !== 'openai-responses') {
+      return undefined;
+    }
+
+    const client = this.createProviderClient(provider);
+    return this.chatTurnAgent.evaluateTurnReadiness({
+      client,
+      model: provider.model,
+      profile: input.profile,
+      conversationHistory: input.conversationHistory,
+      ownerTurnMessages,
+      chatContext: input.chatContext,
+      usageContext: input.usageContext,
+    });
+  }
+
+  private canUseChatTurnAgent(input: {
+    provider: ResolvedProviderConfig;
+    isGroupChat?: boolean;
+    hasAudioInput: boolean;
+    currentUserMessageParts?: AiMessagePart[];
+  }) {
+    if (input.provider.apiStyle !== 'openai-responses' || input.isGroupChat) {
+      return false;
+    }
+    if (input.hasAudioInput) {
+      return false;
+    }
+
+    return !input.currentUserMessageParts?.some(
+      (part) =>
+        part.type === 'image' ||
+        part.type === 'document' ||
+        part.type === 'audio' ||
+        part.type === 'file',
+    );
   }
 
   private buildMessageText(
@@ -2052,6 +2173,7 @@ export class AiOrchestratorService {
       profile,
       conversationHistory,
       userMessage,
+      ownerTurnMessages,
       userMessageParts,
       isGroupChat,
       chatContext,
@@ -2109,6 +2231,11 @@ export class AiOrchestratorService {
       emptyTextFallback,
       temperature: this.resolveReplyTemperature(chatContext),
     };
+    const normalizedOwnerTurnMessages = (
+      ownerTurnMessages?.length ? ownerTurnMessages : [userMessage]
+    )
+      .map((message) => sanitizeAiText(message).trim())
+      .filter(Boolean);
     const billingSource: AiUsageBillingSource = ownerKeyApplied
       ? 'owner_custom'
       : 'instance_default';
@@ -2133,10 +2260,14 @@ export class AiOrchestratorService {
           billingSource,
           usageContext,
         );
-        const result = await this.requestReplyFromProvider(
-          budgetedProvider.provider,
+        const result = await this.requestReplyWithOptionalChatTurnAgent({
+          provider: budgetedProvider.provider,
           request,
-        );
+          profile,
+          chatContext,
+          usageContext,
+          ownerTurnMessages: normalizedOwnerTurnMessages,
+        });
         await this.recordSuccessfulUsage(
           budgetedProvider.provider,
           billingSource,
@@ -2203,10 +2334,15 @@ export class AiOrchestratorService {
               usageContext,
             );
           fallbackProvider = budgetedFallbackProvider.provider;
-          const fallbackResult = await this.requestReplyFromProvider(
-            fallbackProvider,
-            request,
-          );
+          const fallbackResult =
+            await this.requestReplyWithOptionalChatTurnAgent({
+              provider: fallbackProvider,
+              request,
+              profile,
+              chatContext,
+              usageContext,
+              ownerTurnMessages: normalizedOwnerTurnMessages,
+            });
           await this.recordSuccessfulUsage(
             fallbackProvider,
             candidate.billingSource,

@@ -7,6 +7,7 @@ import {
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
+import { randomUUID } from 'crypto';
 import { Inject, Logger, forwardRef } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { ChatService } from './chat.service';
@@ -88,14 +89,22 @@ type SendMessagePayload =
       attachment: NoteCardAttachment;
     };
 
+type DirectTextPayload = Extract<
+  SendMessagePayload,
+  { type?: 'text'; text: string }
+>;
+
 const configuredSocketOrigins = process.env.CORS_ALLOWED_ORIGINS?.split(',')
   .map((value) => value.trim())
   .filter(Boolean);
 
 type PendingDirectTurn = {
+  id: string;
   characterId: string;
-  payload: SendMessagePayload;
+  ownerTurnMessages: string[];
+  latestPayload: DirectTextPayload;
   timer: ReturnType<typeof setTimeout>;
+  holdAttempts: number;
 };
 
 @WebSocketGateway({
@@ -239,7 +248,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         return { event: 'message_sent', data: { conversationId: convId } };
       }
 
-      await this.flushPendingDirectTurn(convId, 'non_text_message');
+      this.cancelPendingDirectTurn(convId);
       if (activity === 'sleeping') {
         await this.emitSystemMessage(convId, [
           ...runtimeRules.sleepHintMessages,
@@ -341,92 +350,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     payload: SendMessagePayload,
   ) {
     try {
-      const {
-        messages,
-        replyBehavior,
-        replyDeliveryPlan,
-        scheduledReplyArtifactJobIds,
-      } = await this.chatService.sendMessageDetailed(convId, payload);
-      const characterMessages = messages.filter(
-        (message) => message.senderType === 'character',
+      const result = await this.chatService.sendMessageDetailed(
+        convId,
+        payload,
       );
-      const otherMessages = messages.filter(
-        (message) => message.senderType !== 'character',
-      );
-      for (const message of otherMessages) {
-        this.emitThreadMessage(convId, message);
-      }
-
-      const deliveryPlan =
-        replyDeliveryPlan ??
-        planChatReplyDelivery({
-          context: {
-            behavior: replyBehavior,
-            replyText: characterMessages
-              .map((message) => message.text)
-              .join(' '),
-          },
-        });
-
-      await runChatDeliveryTimeline({
-        plan: deliveryPlan,
-        messages: characterMessages,
-        onReadReceipt: () => {
-          this.emitMessageRead(convId, characterId);
-        },
-        onTypingStart: (stage) => {
-          this.emitTypingStart(convId, characterId, stage);
-        },
-        onTypingStop: (stage) => {
-          this.emitTypingStop(convId, characterId, stage);
-        },
-        onMessage: (message) => {
-          this.emitThreadMessage(convId, message);
-        },
-        sleep: (durationMs) => this.sleep(durationMs),
-      });
-
-      if (
-        deliveryPlan.retractDelayMs &&
-        (replyBehavior === 'RETRACT' || deliveryPlan.behavior === 'RETRACT') &&
-        characterMessages.length > 0
-      ) {
-        const lastMessage = characterMessages[characterMessages.length - 1];
-        setTimeout(() => {
-          void this.chatService
-            .retractMessage(convId, lastMessage.id)
-            .then((retracted) => {
-              if (retracted?.retractedAt) {
-                this.emitMessageRetracted(
-                  convId,
-                  lastMessage.id,
-                  retracted.retractedAt.toISOString(),
-                );
-                if (
-                  deliveryPlan.retractFollowUp?.suggestedText &&
-                  Math.random() < deliveryPlan.retractFollowUp.probability
-                ) {
-                  setTimeout(() => {
-                    void this.chatService
-                      .saveProactiveMessage(
-                        convId,
-                        characterId,
-                        lastMessage.senderName,
-                        deliveryPlan.retractFollowUp?.suggestedText ?? '算了',
-                      )
-                      .then((followUpMessage) => {
-                        this.emitThreadMessage(convId, followUpMessage);
-                      });
-                  }, deliveryPlan.retractFollowUp.delayMs);
-                }
-              }
-            });
-        }, deliveryPlan.retractDelayMs);
-      }
-
-      void this.chatService.activateReplyArtifactJobs(
-        scheduledReplyArtifactJobIds,
-      );
+      await this.emitReplyResult(convId, characterId, result);
     } catch (error) {
       this.emitTypingStop(convId, characterId, 'reply');
       await this.emitConversationFailure(convId);
@@ -437,6 +365,120 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
       this.emitConversationError(convId, failureMessage);
     }
+  }
+
+  private async deliverBufferedConversationReply(
+    convId: string,
+    characterId: string,
+    ownerTurnMessages: string[],
+  ) {
+    try {
+      const result = await this.chatService.sendBufferedOwnerTurnReply(convId, {
+        characterId,
+        ownerTurnMessages,
+      });
+      await this.emitReplyResult(convId, characterId, result);
+    } catch (error) {
+      this.emitTypingStop(convId, characterId, 'reply');
+      await this.emitConversationFailure(convId);
+      const failureMessage = this.describeReplyFailure(error);
+      if (this.shouldPersistReplyFailure(error)) {
+        await this.emitSystemNotice(convId, failureMessage);
+        return;
+      }
+      this.emitConversationError(convId, failureMessage);
+    }
+  }
+
+  private async emitReplyResult(
+    convId: string,
+    characterId: string,
+    result: Awaited<ReturnType<ChatService['sendMessageDetailed']>>,
+  ) {
+    const {
+      messages,
+      replyBehavior,
+      replyDeliveryPlan,
+      scheduledReplyArtifactJobIds,
+    } = result;
+    const characterMessages = messages.filter(
+      (message) => message.senderType === 'character',
+    );
+    const otherMessages = messages.filter(
+      (message) => message.senderType !== 'character',
+    );
+    for (const message of otherMessages) {
+      this.emitThreadMessage(convId, message);
+    }
+
+    const deliveryPlan =
+      replyDeliveryPlan ??
+      planChatReplyDelivery({
+        context: {
+          behavior: replyBehavior,
+          replyText: characterMessages.map((message) => message.text).join(' '),
+        },
+      });
+
+    await runChatDeliveryTimeline({
+      plan: deliveryPlan,
+      messages: characterMessages,
+      onReadReceipt: () => {
+        this.emitMessageRead(convId, characterId);
+      },
+      onTypingStart: (stage) => {
+        this.emitTypingStart(convId, characterId, stage);
+      },
+      onTypingStop: (stage) => {
+        this.emitTypingStop(convId, characterId, stage);
+      },
+      onMessage: (message) => {
+        this.emitThreadMessage(convId, message);
+      },
+      sleep: (durationMs) => this.sleep(durationMs),
+    });
+
+    if (
+      deliveryPlan.retractDelayMs &&
+      (replyBehavior === 'RETRACT' || deliveryPlan.behavior === 'RETRACT') &&
+      characterMessages.length > 0
+    ) {
+      const lastMessage = characterMessages[characterMessages.length - 1];
+      setTimeout(() => {
+        void this.chatService
+          .retractMessage(convId, lastMessage.id)
+          .then((retracted) => {
+            if (retracted?.retractedAt) {
+              this.emitMessageRetracted(
+                convId,
+                lastMessage.id,
+                retracted.retractedAt.toISOString(),
+              );
+              if (
+                deliveryPlan.retractFollowUp?.suggestedText &&
+                Math.random() < deliveryPlan.retractFollowUp.probability
+              ) {
+                setTimeout(() => {
+                  void this.chatService
+                    .saveProactiveMessage(
+                      convId,
+                      characterId,
+                      lastMessage.senderName,
+                      deliveryPlan.retractFollowUp?.suggestedText ?? '算了',
+                    )
+                    .then((followUpMessage) => {
+                      this.emitThreadMessage(convId, followUpMessage);
+                    });
+                }, deliveryPlan.retractFollowUp.delayMs);
+              }
+            }
+          });
+      }, deliveryPlan.retractDelayMs);
+    }
+
+    void this.chatService.activateReplyArtifactJobs(
+      scheduledReplyArtifactJobIds,
+    );
   }
 
   private async emitConversationFailure(conversationId: string) {
@@ -491,7 +533,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   private isAggregatableDirectText(
     payload: SendMessagePayload,
-  ): payload is Extract<SendMessagePayload, { type?: 'text'; text: string }> {
+  ): payload is DirectTextPayload {
     const type = payload.type ?? 'text';
     return type === 'text' && Boolean(payload.text?.trim());
   }
@@ -499,24 +541,44 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private async queueDirectTextTurn(
     convId: string,
     characterId: string,
-    payload: SendMessagePayload,
+    payload: DirectTextPayload,
   ) {
-    await this.flushPendingDirectTurn(convId, 'continued_user_input');
-
-    const quietWindowMs = this.resolveQuietWindowMs(payload);
-    const timer = setTimeout(() => {
-      this.pendingDirectTurns.delete(convId);
-      void this.deliverConversationReply(convId, characterId, payload);
-    }, quietWindowMs);
-
-    this.pendingDirectTurns.set(convId, {
-      characterId,
+    const persisted = await this.chatService.sendMessageDetailed(
+      convId,
       payload,
-      timer,
-    });
+      {
+        skipAssistantReply: true,
+      },
+    );
+    for (const message of persisted.messages) {
+      this.emitThreadMessage(convId, message);
+    }
+
+    const existing = this.pendingDirectTurns.get(convId);
+    if (existing) {
+      clearTimeout(existing.timer);
+    }
+    const pendingId = existing?.id ?? randomUUID();
+    const pending: PendingDirectTurn = {
+      id: pendingId,
+      characterId,
+      ownerTurnMessages: [
+        ...(existing?.ownerTurnMessages ?? []),
+        payload.text.trim(),
+      ],
+      latestPayload: payload,
+      timer: undefined as unknown as ReturnType<typeof setTimeout>,
+      holdAttempts: 0,
+    };
+    pending.timer = this.schedulePendingDirectTurn(
+      convId,
+      pending,
+      this.resolveQuietWindowMs(payload, pending.ownerTurnMessages.length),
+    );
+    this.pendingDirectTurns.set(convId, pending);
   }
 
-  private async flushPendingDirectTurn(convId: string, reason: string) {
+  private cancelPendingDirectTurn(convId: string) {
     const pending = this.pendingDirectTurns.get(convId);
     if (!pending) {
       return;
@@ -524,28 +586,60 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
     clearTimeout(pending.timer);
     this.pendingDirectTurns.delete(convId);
-    try {
-      const result = await this.chatService.sendMessageDetailed(
-        convId,
-        pending.payload,
-        {
-          skipAssistantReply: true,
-        },
-      );
-      for (const message of result.messages) {
-        this.emitThreadMessage(convId, message);
-      }
-    } catch (error) {
-      this.logger.warn(
-        `Failed to persist pending direct turn (${reason}): ${this.describeReplyFailure(error)}`,
-      );
-      this.emitConversationError(convId, this.describeReplyFailure(error));
-    }
   }
 
-  private resolveQuietWindowMs(payload: SendMessagePayload) {
+  private schedulePendingDirectTurn(
+    convId: string,
+    pending: PendingDirectTurn,
+    delayMs: number,
+  ) {
+    return setTimeout(() => {
+      void this.processPendingDirectTurn(convId, pending.id);
+    }, delayMs);
+  }
+
+  private async processPendingDirectTurn(convId: string, pendingId: string) {
+    const pending = this.pendingDirectTurns.get(convId);
+    if (!pending || pending.id !== pendingId) {
+      return;
+    }
+
+    const readiness = await this.chatService.assessPendingOwnerTurn(convId, {
+      characterId: pending.characterId,
+      ownerTurnMessages: pending.ownerTurnMessages,
+    });
+    const latestPending = this.pendingDirectTurns.get(convId);
+    if (!latestPending || latestPending.id !== pendingId) {
+      return;
+    }
+
+    if (readiness?.decision === 'HOLD' && latestPending.holdAttempts < 2) {
+      latestPending.holdAttempts += 1;
+      latestPending.timer = this.schedulePendingDirectTurn(
+        convId,
+        latestPending,
+        Math.max(450, Math.min(readiness.suggestedWaitMs ?? 1_200, 3_500)),
+      );
+      this.pendingDirectTurns.set(convId, latestPending);
+      return;
+    }
+
+    this.pendingDirectTurns.delete(convId);
+    await this.deliverBufferedConversationReply(
+      convId,
+      latestPending.characterId,
+      latestPending.ownerTurnMessages,
+    );
+  }
+
+  private resolveQuietWindowMs(
+    payload: DirectTextPayload,
+    turnMessageCount = 1,
+  ) {
     const text = 'text' in payload && payload.text ? payload.text.trim() : '';
     const base = text.length <= 8 ? 1_200 : text.length <= 40 ? 1_700 : 2_200;
-    return base + Math.random() * 700;
+    const continuationPad =
+      Math.min(2, Math.max(0, turnMessageCount - 1)) * 250;
+    return base + continuationPad + Math.random() * 700;
   }
 }

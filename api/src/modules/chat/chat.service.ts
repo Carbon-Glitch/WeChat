@@ -20,6 +20,7 @@ import {
   AiMessagePart,
   ChatBehaviorMode,
   ChatMessage,
+  ChatTurnReadinessResult,
   ChatTurnSemantics,
   GenerateReplyResult,
 } from '../ai/ai.types';
@@ -112,6 +113,7 @@ type SendConversationMessageInput =
   | {
       type?: 'text';
       text: string;
+      clientMessageId?: string;
     }
   | {
       type: 'sticker';
@@ -121,36 +123,43 @@ type SendConversationMessageInput =
         packId?: string;
         stickerId: string;
       };
+      clientMessageId?: string;
     }
   | {
       type: 'image';
       text?: string;
       attachment: ImageAttachment;
+      clientMessageId?: string;
     }
   | {
       type: 'file';
       text?: string;
       attachment: FileAttachment;
+      clientMessageId?: string;
     }
   | {
       type: 'voice';
       text?: string;
       attachment: VoiceAttachment;
+      clientMessageId?: string;
     }
   | {
       type: 'contact_card';
       text?: string;
       attachment: ContactCardAttachment;
+      clientMessageId?: string;
     }
   | {
       type: 'location_card';
       text?: string;
       attachment: LocationCardAttachment;
+      clientMessageId?: string;
     }
   | {
       type: 'note_card';
       text?: string;
       attachment: NoteCardAttachment;
+      clientMessageId?: string;
     };
 
 type UploadedAttachmentFile = {
@@ -172,6 +181,22 @@ type SendConversationResult = {
   replyBehavior?: ChatBehaviorMode;
   replyDeliveryPlan?: ChatReplyDeliveryPlan;
   scheduledReplyArtifactJobIds?: string[];
+};
+
+type NormalizedConversationInput = {
+  type:
+    | 'text'
+    | 'sticker'
+    | 'image'
+    | 'file'
+    | 'voice'
+    | 'contact_card'
+    | 'location_card'
+    | 'note_card';
+  text: string;
+  promptText: string;
+  aiParts: AiMessagePart[];
+  attachment?: MessageAttachment;
 };
 
 type SendConversationOptions = {
@@ -196,6 +221,13 @@ export class ChatService {
   private conversationHistory: Map<string, ChatMessage[]> = new Map();
   private readonly defaultStrongReminderHours = 3;
   private readonly maxStrongReminderHours = 24;
+  private readonly conversationHistoryLimit = 30;
+  // Client-message-id deduplication: conversationId + clientMessageId -> messageId
+  private readonly clientMessageIdDedupe = new Map<
+    string,
+    { messageId: string; createdAt: number }
+  >();
+  private readonly clientMessageIdDedupeTtlMs = 5 * 60 * 1000; // 5 minutes
 
   constructor(
     private readonly ai: AiOrchestratorService,
@@ -928,6 +960,36 @@ export class ChatService {
       (await this.worldOwnerService.getOwnerAiConfig()) ?? undefined;
     const normalizedInput = await this.normalizeOutgoingMessageInput(input);
 
+    // Idempotency: deduplicate by clientMessageId
+    const clientMessageId =
+      'clientMessageId' in input ? input.clientMessageId : undefined;
+    if (clientMessageId) {
+      const dedupeKey = `${convId}:${clientMessageId}`;
+      const existing = this.clientMessageIdDedupe.get(dedupeKey);
+      const now = Date.now();
+      if (
+        existing &&
+        now - existing.createdAt < this.clientMessageIdDedupeTtlMs
+      ) {
+        const existingMsg = await this.msgRepo.findOneBy({
+          id: existing.messageId,
+          conversationId: convId,
+        });
+        if (existingMsg) {
+          this.logger.debug(
+            `Deduplicated message ${clientMessageId} -> ${existing.messageId}`,
+          );
+          return {
+            messages: [await this.serializeMessage(existingMsg)],
+          };
+        }
+      }
+      // Clean up expired entries periodically
+      if (Math.random() < 0.05) {
+        this.cleanupClientMessageIdDedupe();
+      }
+    }
+
     // Build conversation history BEFORE saving to DB, to avoid the message
     // being picked up by ensureConversationHistory and then pushed again.
     const history = await this.ensureConversationHistory(entity);
@@ -951,6 +1013,12 @@ export class ChatService {
         : null,
     });
     await this.msgRepo.save(userMsgEntity);
+    if (clientMessageId) {
+      this.clientMessageIdDedupe.set(`${convId}:${clientMessageId}`, {
+        messageId: userMsgEntity.id,
+        createdAt: Date.now(),
+      });
+    }
     await this.touchConversationActivity(
       entity,
       userMsgEntity.createdAt ?? new Date(),
@@ -1010,27 +1078,172 @@ export class ChatService {
         messages: results,
       };
     }
+    const assistantResult = await this.finishDirectConversationTurn({
+      conversationId: convId,
+      entity,
+      ownerId: owner.id,
+      aiKeyOverride,
+      history,
+      replyConversationHistory: history,
+      resolvedInput,
+      sourceMessageId: userMsgEntity.id,
+      sourceMessageCreatedAt: userMsgEntity.createdAt ?? new Date(),
+      ownerTurnMessages: [resolvedInput.promptText],
+    });
+    return {
+      messages: [...results, ...assistantResult.messages],
+      replyBehavior: assistantResult.replyBehavior,
+      replyDeliveryPlan: assistantResult.replyDeliveryPlan,
+      scheduledReplyArtifactJobIds:
+        assistantResult.scheduledReplyArtifactJobIds,
+    };
+  }
 
+  async assessPendingOwnerTurn(
+    convId: string,
+    input: {
+      characterId?: string;
+      ownerTurnMessages: string[];
+    },
+  ): Promise<ChatTurnReadinessResult | undefined> {
+    const entity = await this.requireOwnedConversation(convId);
+    const ownerTurnMessages = input.ownerTurnMessages
+      .map((message) => sanitizeAiText(message).trim())
+      .filter(Boolean);
+    if (!ownerTurnMessages.length) {
+      return undefined;
+    }
+
+    const charId = input.characterId ?? entity.participants[0];
+    const profile = await this.characters.getProfile(charId);
+    if (!profile) {
+      return undefined;
+    }
+
+    const charEntity = await this.characters.findById(charId);
+    const effectiveProfile =
+      (charEntity
+        ? materializeCharacterRuntimeProfile(charEntity)
+        : undefined) ?? profile;
+    const history = await this.ensureConversationHistory(entity);
+    const replyConversationHistory = this.trimTrailingOwnerTurnMessages(
+      history,
+      ownerTurnMessages,
+    );
+    const aiKeyOverride =
+      (await this.worldOwnerService.getOwnerAiConfig()) ?? undefined;
+    const lastOwnerMessage = await this.msgRepo.findOne({
+      where: {
+        conversationId: convId,
+        senderType: 'user',
+      },
+      order: { createdAt: 'DESC', id: 'DESC' },
+    });
+
+    return this.ai.assessChatTurnReadiness({
+      profile: effectiveProfile,
+      conversationHistory: replyConversationHistory,
+      ownerTurnMessages,
+      chatContext: {
+        currentActivity: charEntity?.currentActivity,
+        lastChatAt: lastOwnerMessage?.createdAt,
+      },
+      aiKeyOverride,
+      usageContext: {
+        surface: 'app',
+        scene: 'chat_turn_readiness',
+        scopeType: 'conversation',
+        scopeId: convId,
+        scopeLabel: entity.title,
+        ownerId: entity.ownerId,
+        characterId: charId,
+        characterName: effectiveProfile.name,
+        conversationId: convId,
+      },
+    });
+  }
+
+  async sendBufferedOwnerTurnReply(
+    convId: string,
+    input: {
+      characterId?: string;
+      ownerTurnMessages: string[];
+    },
+  ): Promise<SendConversationResult> {
+    const entity = await this.requireOwnedConversation(convId);
+    const owner = await this.worldOwnerService.getOwnerOrThrow();
+    const aiKeyOverride =
+      (await this.worldOwnerService.getOwnerAiConfig()) ?? undefined;
+    const ownerTurnMessages = input.ownerTurnMessages
+      .map((message) => sanitizeAiText(message).trim())
+      .filter(Boolean);
+    if (!ownerTurnMessages.length) {
+      return {
+        messages: [],
+      };
+    }
+
+    const history = await this.ensureConversationHistory(entity);
+    const latestUserMessage = await this.msgRepo.findOne({
+      where: {
+        conversationId: convId,
+        senderType: 'user',
+      },
+      order: { createdAt: 'DESC', id: 'DESC' },
+    });
+    const aggregateText = this.buildOwnerTurnAggregateText(ownerTurnMessages);
+
+    return this.finishDirectConversationTurn({
+      conversationId: convId,
+      entity,
+      ownerId: owner.id,
+      aiKeyOverride,
+      history,
+      replyConversationHistory: this.trimTrailingOwnerTurnMessages(
+        history,
+        ownerTurnMessages,
+      ),
+      resolvedInput: {
+        type: 'text',
+        text: aggregateText,
+        promptText: aggregateText,
+        aiParts: this.buildTextAiParts(aggregateText),
+      },
+      sourceMessageId: latestUserMessage?.id ?? `turn_${Date.now()}`,
+      sourceMessageCreatedAt: latestUserMessage?.createdAt ?? new Date(),
+      ownerTurnMessages,
+      characterId: input.characterId,
+    });
+  }
+
+  private async finishDirectConversationTurn(input: {
+    conversationId: string;
+    entity: ConversationEntity;
+    ownerId: string;
+    aiKeyOverride?: AiKeyOverride;
+    history: ChatMessage[];
+    replyConversationHistory: ChatMessage[];
+    resolvedInput: NormalizedConversationInput;
+    sourceMessageId: string;
+    sourceMessageCreatedAt: Date;
+    ownerTurnMessages: string[];
+    characterId?: string;
+  }): Promise<SendConversationResult> {
+    const convId = input.conversationId;
+    const charId = input.characterId ?? input.entity.participants[0];
     const profile = await this.characters.getProfile(charId);
     if (!profile) {
       throw new Error(`Profile not found for ${charId}`);
     }
 
     const charEntity = await this.characters.findById(charId);
-    const lastMsg = await this.msgRepo.findOne({
-      where: {
-        conversationId: convId,
-        senderType: 'user',
-      },
-      order: { createdAt: 'DESC' },
-    });
     const runtimeCharacterProfile = charEntity
       ? materializeCharacterRuntimeProfile(charEntity)
       : undefined;
     const effectiveProfile = runtimeCharacterProfile ?? profile;
     const chatContext = {
       currentActivity: charEntity?.currentActivity,
-      lastChatAt: lastMsg?.createdAt,
+      lastChatAt: input.sourceMessageCreatedAt,
     };
     const isSelfConversation = Boolean(
       charEntity &&
@@ -1042,41 +1255,41 @@ export class ChatService {
       isSelfConversation && charEntity
         ? await this.selfAgent.handleConversationTurn({
             conversationId: convId,
-            ownerId: owner.id,
+            ownerId: input.ownerId,
             character: charEntity,
-            userMessage: resolvedInput.promptText,
-            sourceMessageId: userMsgEntity.id,
+            userMessage: input.resolvedInput.promptText,
+            sourceMessageId: input.sourceMessageId,
           })
         : { handled: false };
     const actionResult =
       charEntity && !isSelfConversation
         ? await this.actionRuntime.handleConversationTurn({
             conversationId: convId,
-            ownerId: owner.id,
+            ownerId: input.ownerId,
             character: charEntity,
-            userMessage: resolvedInput.promptText,
+            userMessage: input.resolvedInput.promptText,
           })
         : { handled: false };
     const reminderResult =
       charId === REMINDER_CHARACTER_ID
         ? await this.reminderRuntime.handleConversationTurn({
             conversationId: convId,
-            userMessage: resolvedInput.promptText,
-            sourceMessageId: userMsgEntity.id,
+            userMessage: input.resolvedInput.promptText,
+            sourceMessageId: input.sourceMessageId,
           })
         : { handled: false };
     const turnSemantics = await this.ai.analyzeChatTurnSemantics({
       characterId: charId,
-      messageType: resolvedInput.type,
-      text: resolvedInput.text,
-      attachmentKind: resolvedInput.attachment?.kind,
+      messageType: input.resolvedInput.type,
+      text: input.resolvedInput.text,
+      attachmentKind: input.resolvedInput.attachment?.kind,
       usageContext: {
         surface: 'app',
         scene: 'chat_turn_semantics',
         scopeType: 'conversation',
         scopeId: convId,
-        scopeLabel: entity.title,
-        ownerId: owner.id,
+        scopeLabel: input.entity.title,
+        ownerId: input.ownerId,
         characterId: charId,
         characterName: profile.name,
         conversationId: convId,
@@ -1085,14 +1298,14 @@ export class ChatService {
     const replyModalities = await this.planAssistantReplyModalities({
       characterId: charId,
       message: {
-        type: resolvedInput.type,
-        text: resolvedInput.text,
-        attachment: resolvedInput.attachment,
+        type: input.resolvedInput.type,
+        text: input.resolvedInput.text,
+        attachment: input.resolvedInput.attachment,
       },
       turnSemantics,
     });
     const turnReplyGuidance = buildTurnReplyGuidance({
-      attachment: resolvedInput.attachment,
+      attachment: input.resolvedInput.attachment,
       semantics: turnSemantics,
     });
     const extraSystemPromptSections = [
@@ -1136,12 +1349,13 @@ export class ChatService {
     if (delegatedReplySource && delegatedReplyText) {
       aiReplyResult = await this.generateExpressiveDelegatedReply({
         profile: effectiveProfile,
-        conversationHistory: history,
-        userMessage: resolvedInput.promptText,
-        userMessageParts: resolvedInput.aiParts,
+        conversationHistory: input.replyConversationHistory,
+        userMessage: input.resolvedInput.promptText,
+        ownerTurnMessages: input.ownerTurnMessages,
+        userMessageParts: input.resolvedInput.aiParts,
         chatContext,
         extraSystemPromptSections,
-        aiKeyOverride,
+        aiKeyOverride: input.aiKeyOverride,
         delegatedReplySource,
         delegatedReplyText,
         usageContext: {
@@ -1149,8 +1363,8 @@ export class ChatService {
           scene: 'chat_reply_expression',
           scopeType: 'conversation',
           scopeId: convId,
-          scopeLabel: entity.title,
-          ownerId: owner.id,
+          scopeLabel: input.entity.title,
+          ownerId: input.ownerId,
           characterId: charId,
           characterName: effectiveProfile.name,
           conversationId: convId,
@@ -1167,20 +1381,21 @@ export class ChatService {
     } else {
       aiReplyResult = await this.ai.generateReply({
         profile: effectiveProfile,
-        conversationHistory: history,
-        userMessage: resolvedInput.promptText,
-        userMessageParts: resolvedInput.aiParts,
+        conversationHistory: input.replyConversationHistory,
+        userMessage: input.resolvedInput.promptText,
+        ownerTurnMessages: input.ownerTurnMessages,
+        userMessageParts: input.resolvedInput.aiParts,
         chatContext,
         extraSystemPromptSections,
-        aiKeyOverride,
+        aiKeyOverride: input.aiKeyOverride,
         emptyTextFallback: '',
         usageContext: {
           surface: 'app',
           scene: 'chat_reply',
           scopeType: 'conversation',
           scopeId: convId,
-          scopeLabel: entity.title,
-          ownerId: owner.id,
+          scopeLabel: input.entity.title,
+          ownerId: input.ownerId,
           characterId: charId,
           characterName: effectiveProfile.name,
           conversationId: convId,
@@ -1194,7 +1409,7 @@ export class ChatService {
         ? ''
         : resolveAssistantReplyText({
             text: assistantReplyText,
-            promptText: resolvedInput.promptText,
+            promptText: input.resolvedInput.promptText,
             plan: replyModalities,
             fallbackText: '收到。',
           });
@@ -1256,15 +1471,16 @@ export class ChatService {
     ) {
       await this.selfAgent.recordFallbackConversationTurn({
         conversationId: convId,
-        ownerId: owner.id,
+        ownerId: input.ownerId,
         character: charEntity,
-        sourceMessageId: userMsgEntity.id,
-        userMessage: resolvedInput.promptText,
+        sourceMessageId: input.sourceMessageId,
+        userMessage: input.resolvedInput.promptText,
         assistantReplyText: effectiveAssistantReplyText,
         workspaceSectionCount: selfAgentWorkspaceSections.length,
       });
     }
 
+    const results: Message[] = [];
     if (effectiveAssistantReplyText) {
       const assistantReply = await this.createAssistantReplyMessages({
         conversationId: convId,
@@ -1292,21 +1508,21 @@ export class ChatService {
       const latestAiEntity = savedAiEntities[savedAiEntities.length - 1];
       if (latestAiEntity) {
         await this.touchConversationActivity(
-          entity,
+          input.entity,
           latestAiEntity.createdAt ?? new Date(),
         );
       }
       if (
         this.shouldIncludeAssistantMessageInHistory(effectiveAssistantReplyText)
       ) {
-        history.push({
+        input.history.push({
           role: 'assistant',
           content: effectiveAssistantReplyText,
           parts: this.buildTextAiParts(effectiveAssistantReplyText),
           characterId: charId,
         });
       }
-      this.conversationHistory.set(convId, history);
+      this.conversationHistory.set(convId, input.history);
       results.push(
         ...(await Promise.all(
           savedAiEntities.map((savedAiEntity) =>
@@ -1319,53 +1535,15 @@ export class ChatService {
         const scheduledImageJob =
           await this.replyArtifactJobs.scheduleConversationImageReplyJob({
             conversationId: convId,
-            sourceMessageId: userMsgEntity.id,
-            sourceMessageCreatedAt: userMsgEntity.createdAt ?? new Date(),
+            sourceMessageId: input.sourceMessageId,
+            sourceMessageCreatedAt: input.sourceMessageCreatedAt,
             characterId: charId,
             characterName: profile.name,
             characterAvatar: charEntity?.avatar ?? null,
             imagePrompt: assistantReply.deferredImageReply.imagePrompt,
           });
-        const runtimeRules = await this.replyLogicRules.getRules();
-        if (
-          history.length % runtimeRules.memoryCompressionEveryMessages === 0 &&
-          history.length > 0
-        ) {
-          const primaryCharId = entity.participants[0];
-          const char = await this.characters.findById(primaryCharId);
-          if (char) {
-            const runtimeProfile =
-              (await this.characters.getRuntimeProfileFromCharacter(char)) ??
-              char.profile;
-            const newMemory = await this.ai.compressMemory(
-              history,
-              runtimeProfile,
-              {
-                surface: 'app',
-                scene: 'memory_compress',
-                scopeType: 'conversation',
-                scopeId: convId,
-                scopeLabel: entity.title,
-                ownerId: entity.ownerId,
-                characterId: primaryCharId,
-                characterName: char.name,
-                conversationId: convId,
-              },
-            );
-            if (!char.profile.memory) {
-              char.profile.memory = {
-                coreMemory: char.profile.memorySummary ?? '',
-                recentSummary: newMemory,
-                forgettingCurve: 70,
-              };
-            } else {
-              char.profile.memory.recentSummary = newMemory;
-            }
-            await this.characters.upsert(char);
-          }
-        }
-
-        await this.syncNarrativeArc(entity);
+        await this.maybeCompressConversationMemory(input.entity, input.history);
+        await this.syncNarrativeArc(input.entity);
         return {
           messages: results,
           replyBehavior: aiReplyResult?.structuredPlan?.behavior,
@@ -1375,49 +1553,11 @@ export class ChatService {
       }
     }
     if (!effectiveAssistantReplyText) {
-      this.conversationHistory.set(convId, history);
+      this.conversationHistory.set(convId, input.history);
     }
 
-    const runtimeRules = await this.replyLogicRules.getRules();
-    if (
-      history.length % runtimeRules.memoryCompressionEveryMessages === 0 &&
-      history.length > 0
-    ) {
-      const primaryCharId = entity.participants[0];
-      const char = await this.characters.findById(primaryCharId);
-      if (char) {
-        const runtimeProfile =
-          (await this.characters.getRuntimeProfileFromCharacter(char)) ??
-          char.profile;
-        const newMemory = await this.ai.compressMemory(
-          history,
-          runtimeProfile,
-          {
-            surface: 'app',
-            scene: 'memory_compress',
-            scopeType: 'conversation',
-            scopeId: convId,
-            scopeLabel: entity.title,
-            ownerId: entity.ownerId,
-            characterId: primaryCharId,
-            characterName: char.name,
-            conversationId: convId,
-          },
-        );
-        if (!char.profile.memory) {
-          char.profile.memory = {
-            coreMemory: char.profile.memorySummary ?? '',
-            recentSummary: newMemory,
-            forgettingCurve: 70,
-          };
-        } else {
-          char.profile.memory.recentSummary = newMemory;
-        }
-        await this.characters.upsert(char);
-      }
-    }
-
-    await this.syncNarrativeArc(entity);
+    await this.maybeCompressConversationMemory(input.entity, input.history);
+    await this.syncNarrativeArc(input.entity);
     return {
       messages: results,
       replyBehavior: aiReplyResult?.structuredPlan?.behavior,
@@ -1458,6 +1598,7 @@ export class ChatService {
     profile: CharacterEntity['profile'];
     conversationHistory: ChatMessage[];
     userMessage: string;
+    ownerTurnMessages?: string[];
     userMessageParts?: AiMessagePart[];
     chatContext?: { currentActivity?: string; lastChatAt?: Date };
     extraSystemPromptSections: string[];
@@ -1486,6 +1627,7 @@ export class ChatService {
         profile: input.profile,
         conversationHistory: input.conversationHistory,
         userMessage: input.userMessage,
+        ownerTurnMessages: input.ownerTurnMessages,
         userMessageParts: input.userMessageParts,
         chatContext: input.chatContext,
         extraSystemPromptSections: [
@@ -1507,6 +1649,50 @@ export class ChatService {
       );
       return undefined;
     }
+  }
+
+  private async maybeCompressConversationMemory(
+    entity: ConversationEntity,
+    history: ChatMessage[],
+  ) {
+    const runtimeRules = await this.replyLogicRules.getRules();
+    if (
+      history.length % runtimeRules.memoryCompressionEveryMessages !== 0 ||
+      history.length === 0
+    ) {
+      return;
+    }
+
+    const primaryCharId = entity.participants[0];
+    const char = await this.characters.findById(primaryCharId);
+    if (!char) {
+      return;
+    }
+
+    const runtimeProfile =
+      (await this.characters.getRuntimeProfileFromCharacter(char)) ??
+      char.profile;
+    const newMemory = await this.ai.compressMemory(history, runtimeProfile, {
+      surface: 'app',
+      scene: 'memory_compress',
+      scopeType: 'conversation',
+      scopeId: entity.id,
+      scopeLabel: entity.title,
+      ownerId: entity.ownerId,
+      characterId: primaryCharId,
+      characterName: char.name,
+      conversationId: entity.id,
+    });
+    if (!char.profile.memory) {
+      char.profile.memory = {
+        coreMemory: char.profile.memorySummary ?? '',
+        recentSummary: newMemory,
+        forgettingCurve: 70,
+      };
+    } else {
+      char.profile.memory.recentSummary = newMemory;
+    }
+    await this.characters.upsert(char);
   }
 
   private buildDelegatedReplyExpressionSection(input: {
@@ -1814,6 +2000,41 @@ export class ChatService {
     return recentAmbientImage ? 0.3 : 1;
   }
 
+  private trimTrailingOwnerTurnMessages(
+    history: ChatMessage[],
+    ownerTurnMessages: string[],
+  ) {
+    const expected = ownerTurnMessages
+      .map((message) => sanitizeAiText(message).trim())
+      .filter(Boolean);
+    if (!expected.length) {
+      return [...history];
+    }
+
+    const trimmed = [...history];
+    for (let index = expected.length - 1; index >= 0; index -= 1) {
+      const candidate = trimmed[trimmed.length - 1];
+      if (!candidate || candidate.role !== 'user') {
+        break;
+      }
+
+      if (sanitizeAiText(candidate.content).trim() !== expected[index]) {
+        break;
+      }
+
+      trimmed.pop();
+    }
+
+    return trimmed;
+  }
+
+  private buildOwnerTurnAggregateText(ownerTurnMessages: string[]) {
+    return ownerTurnMessages
+      .map((message) => sanitizeAiText(message).trim())
+      .filter(Boolean)
+      .join('\n');
+  }
+
   private async syncNarrativeArc(
     conversation: ConversationEntity,
   ): Promise<void> {
@@ -1846,6 +2067,10 @@ export class ChatService {
   ): Promise<ChatMessage[]> {
     const existing = this.conversationHistory.get(conversation.id);
     if (existing) {
+      // Trim existing cached history to limit growth over long sessions
+      if (existing.length > this.conversationHistoryLimit) {
+        existing.splice(0, existing.length - this.conversationHistoryLimit);
+      }
       return existing;
     }
 
@@ -1855,6 +2080,7 @@ export class ChatService {
         this.getVisibleMessageCutoff(conversation),
       ),
       order: { createdAt: 'ASC', id: 'ASC' },
+      take: this.conversationHistoryLimit * 2, // buffer for filtering
     });
     const rebuiltHistory: ChatMessage[] = [];
     for (const message of allMsgs) {
@@ -1894,6 +2120,12 @@ export class ChatService {
       });
     }
 
+    if (rebuiltHistory.length > this.conversationHistoryLimit) {
+      rebuiltHistory.splice(
+        0,
+        rebuiltHistory.length - this.conversationHistoryLimit,
+      );
+    }
     this.conversationHistory.set(conversation.id, rebuiltHistory);
     return rebuiltHistory;
   }
@@ -2684,6 +2916,19 @@ export class ChatService {
 
   private resolvePublicApiBaseUrl(): string {
     return resolveChatPublicApiBaseUrl();
+  }
+
+  private cleanupClientMessageIdDedupe(): void {
+    const now = Date.now();
+    const expired: string[] = [];
+    for (const [key, entry] of this.clientMessageIdDedupe.entries()) {
+      if (now - entry.createdAt > this.clientMessageIdDedupeTtlMs) {
+        expired.push(key);
+      }
+    }
+    for (const key of expired) {
+      this.clientMessageIdDedupe.delete(key);
+    }
   }
 }
 

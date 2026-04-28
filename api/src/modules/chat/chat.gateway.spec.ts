@@ -231,4 +231,213 @@ describe('ChatGateway delivery orchestration', () => {
 
     expect(emittedTexts).toEqual(['第一条', '第二条', '第三条']);
   });
+
+  it('buffers consecutive user texts into one owner turn before replying', async () => {
+    jest.useFakeTimers();
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+
+    const server = {
+      to: jest.fn().mockImplementation(() => ({
+        emit: jest.fn(),
+      })),
+    };
+    const chatService = {
+      getConversation: jest.fn().mockResolvedValue({
+        id: 'conv_1',
+      }),
+      getCharacterActivity: jest.fn().mockResolvedValue(null),
+      sendMessageDetailed: jest
+        .fn()
+        .mockImplementation(
+          (
+            _convId: string,
+            payload: { text: string },
+            options?: { skipAssistantReply?: boolean },
+          ) => {
+            if (!options?.skipAssistantReply) {
+              throw new Error('unexpected eager assistant reply');
+            }
+
+            return {
+              messages: [
+                createReplyMessage({
+                  id: `user_${payload.text}`,
+                  senderType: 'user',
+                  senderId: 'owner_1',
+                  senderName: '我',
+                  text: payload.text,
+                }),
+              ],
+            };
+          },
+        ),
+      assessPendingOwnerTurn: jest.fn().mockResolvedValue({
+        decision: 'READY',
+        confidence: 0.92,
+      }),
+      sendBufferedOwnerTurnReply: jest.fn().mockResolvedValue({
+        messages: [
+          createReplyMessage({
+            id: 'msg_buffered',
+            text: '我一起回你。',
+          }),
+        ],
+        replyBehavior: 'NORMAL',
+        replyDeliveryPlan: {
+          behavior: 'NORMAL',
+          emitReadReceipt: true,
+          readDelayMs: 10,
+          typingDurationMs: 10,
+          typing: {
+            enabled: true,
+            msPerChar: 1,
+            speedMultiplier: 1,
+            minMs: 5,
+            maxMs: 5,
+            stickerMs: 5,
+          },
+        },
+        scheduledReplyArtifactJobIds: [],
+      }),
+      activateReplyArtifactJobs: jest.fn().mockResolvedValue(undefined),
+    } satisfies Partial<ChatService>;
+    const replyLogicRules = {
+      getRules: jest.fn().mockResolvedValue({
+        sleepHintMessages: [],
+        busyHintMessages: { working: [], commuting: [] },
+        sleepDelayMs: { min: 0, max: 0 },
+        busyDelayMs: { min: 0, max: 0 },
+        normalDelayMs: { min: 0, max: 0 },
+      }),
+    };
+    const gateway = new ChatGateway(
+      chatService as unknown as ChatService,
+      replyLogicRules as never,
+    );
+    gateway.server = server as never;
+
+    await gateway.handleMessage(
+      {
+        conversationId: 'conv_1',
+        characterId: 'char_1',
+        text: '第一句',
+      },
+      { emit: jest.fn() } as never,
+    );
+    await gateway.handleMessage(
+      {
+        conversationId: 'conv_1',
+        characterId: 'char_1',
+        text: '第二句',
+      },
+      { emit: jest.fn() } as never,
+    );
+
+    await jest.runAllTimersAsync();
+
+    expect(chatService.sendMessageDetailed).toHaveBeenCalledTimes(2);
+    expect(chatService.assessPendingOwnerTurn).toHaveBeenCalledWith('conv_1', {
+      characterId: 'char_1',
+      ownerTurnMessages: ['第一句', '第二句'],
+    });
+    expect(chatService.sendBufferedOwnerTurnReply).toHaveBeenCalledWith(
+      'conv_1',
+      {
+        characterId: 'char_1',
+        ownerTurnMessages: ['第一句', '第二句'],
+      },
+    );
+  });
+
+  it('re-checks readiness when the SDK classifies the owner turn as HOLD', async () => {
+    jest.useFakeTimers();
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+
+    const server = {
+      to: jest.fn().mockImplementation(() => ({
+        emit: jest.fn(),
+      })),
+    };
+    const chatService = {
+      getConversation: jest.fn().mockResolvedValue({
+        id: 'conv_1',
+      }),
+      getCharacterActivity: jest.fn().mockResolvedValue(null),
+      sendMessageDetailed: jest.fn().mockResolvedValue({
+        messages: [
+          createReplyMessage({
+            id: 'user_msg',
+            senderType: 'user',
+            senderId: 'owner_1',
+            senderName: '我',
+            text: '还没说完',
+          }),
+        ],
+      }),
+      assessPendingOwnerTurn: jest
+        .fn()
+        .mockResolvedValueOnce({
+          decision: 'HOLD',
+          confidence: 0.78,
+          suggestedWaitMs: 50,
+        })
+        .mockResolvedValueOnce({
+          decision: 'READY',
+          confidence: 0.9,
+        }),
+      sendBufferedOwnerTurnReply: jest.fn().mockResolvedValue({
+        messages: [
+          createReplyMessage({
+            id: 'msg_hold_done',
+            text: '你说完我再接。',
+          }),
+        ],
+        replyBehavior: 'NORMAL',
+        replyDeliveryPlan: {
+          behavior: 'NORMAL',
+          emitReadReceipt: false,
+          readDelayMs: 0,
+          typingDurationMs: 0,
+          typing: {
+            enabled: true,
+            msPerChar: 1,
+            speedMultiplier: 1,
+            minMs: 1,
+            maxMs: 1,
+            stickerMs: 1,
+          },
+        },
+        scheduledReplyArtifactJobIds: [],
+      }),
+      activateReplyArtifactJobs: jest.fn().mockResolvedValue(undefined),
+    } satisfies Partial<ChatService>;
+    const replyLogicRules = {
+      getRules: jest.fn().mockResolvedValue({
+        sleepHintMessages: [],
+        busyHintMessages: { working: [], commuting: [] },
+        sleepDelayMs: { min: 0, max: 0 },
+        busyDelayMs: { min: 0, max: 0 },
+        normalDelayMs: { min: 0, max: 0 },
+      }),
+    };
+    const gateway = new ChatGateway(
+      chatService as unknown as ChatService,
+      replyLogicRules as never,
+    );
+    gateway.server = server as never;
+
+    await gateway.handleMessage(
+      {
+        conversationId: 'conv_1',
+        characterId: 'char_1',
+        text: '还没说完',
+      },
+      { emit: jest.fn() } as never,
+    );
+
+    await jest.runAllTimersAsync();
+
+    expect(chatService.assessPendingOwnerTurn).toHaveBeenCalledTimes(2);
+    expect(chatService.sendBufferedOwnerTurnReply).toHaveBeenCalledTimes(1);
+  });
 });
