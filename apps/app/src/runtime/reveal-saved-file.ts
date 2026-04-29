@@ -1,3 +1,3 @@
-export async function revealSavedFile(_path: string) {
+export async function revealSavedFile(): Promise<boolean> {
   return false;
 }

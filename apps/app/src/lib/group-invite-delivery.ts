@@ -137,30 +137,6 @@ function normalizeGroupInviteReopenRecords(value: unknown) {
   ) as Record<string, GroupInviteReopenRecord[]>;
 }
 
-function normalizeGroupInviteDeliveryStore(
-  value: unknown,
-): GroupInviteDeliveryStore {
-  if (!value || typeof value !== "object") {
-    return {
-      deliveryRecords: {} as Record<string, GroupInviteDeliveryRecord>,
-      deliveryTargets: {} as Record<string, GroupInviteDeliveryTarget[]>,
-      reopenRecords: {} as Record<string, GroupInviteReopenRecord[]>,
-    };
-  }
-
-  const parsed = value as {
-    deliveryRecords?: unknown;
-    deliveryTargets?: unknown;
-    reopenRecords?: unknown;
-  };
-
-  return {
-    deliveryRecords: normalizeGroupInviteDeliveryRecords(parsed.deliveryRecords),
-    deliveryTargets: normalizeGroupInviteDeliveryTargets(parsed.deliveryTargets),
-    reopenRecords: normalizeGroupInviteReopenRecords(parsed.reopenRecords),
-  };
-}
-
 function parseJsonMap<T>(
   raw: string | null,
   normalize: (value: unknown) => T,
@@ -174,26 +150,6 @@ function parseJsonMap<T>(
     return normalize(JSON.parse(raw));
   } catch {
     return fallback;
-  }
-}
-
-function parseGroupInviteDeliveryStore(raw: string | null | undefined) {
-  if (!raw) {
-    return {
-      deliveryRecords: {} as Record<string, GroupInviteDeliveryRecord>,
-      deliveryTargets: {} as Record<string, GroupInviteDeliveryTarget[]>,
-      reopenRecords: {} as Record<string, GroupInviteReopenRecord[]>,
-    } satisfies GroupInviteDeliveryStore;
-  }
-
-  try {
-    return normalizeGroupInviteDeliveryStore(JSON.parse(raw));
-  } catch {
-    return {
-      deliveryRecords: {} as Record<string, GroupInviteDeliveryRecord>,
-      deliveryTargets: {} as Record<string, GroupInviteDeliveryTarget[]>,
-      reopenRecords: {} as Record<string, GroupInviteReopenRecord[]>,
-    } satisfies GroupInviteDeliveryStore;
   }
 }
 
@@ -224,39 +180,6 @@ function readLocalGroupInviteDeliveryStore(): GroupInviteDeliveryStore {
       {} as Record<string, GroupInviteReopenRecord[]>,
     ),
   };
-}
-
-function hasGroupInviteDeliveryStoreData(store: GroupInviteDeliveryStore) {
-  return (
-    Object.keys(store.deliveryRecords).length > 0 ||
-    Object.keys(store.deliveryTargets).length > 0 ||
-    Object.keys(store.reopenRecords).length > 0
-  );
-}
-
-function getLatestGroupInviteDeliveryStoreTimestamp(
-  store: GroupInviteDeliveryStore,
-) {
-  const timestamps = [
-    ...Object.values(store.deliveryRecords).map((record) =>
-      Date.parse(record.deliveredAt),
-    ),
-    ...Object.values(store.deliveryTargets).flatMap((records) =>
-      records.map((record) => Math.max(
-        Date.parse(record.deliveredAt),
-        Date.parse(record.batchStartedAt),
-      )),
-    ),
-    ...Object.values(store.reopenRecords).flatMap((records) =>
-      records.map((record) => Date.parse(record.reopenedAt)),
-    ),
-  ];
-
-  return timestamps.reduce(
-    (latest, current) =>
-      Number.isFinite(current) && current > latest ? current : latest,
-    0,
-  );
 }
 
 function writeGroupInviteDeliveryStoreToLocal(

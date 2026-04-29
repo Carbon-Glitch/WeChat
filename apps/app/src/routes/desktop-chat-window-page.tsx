@@ -20,7 +20,6 @@ import { useAppRuntimeConfig } from "../runtime/runtime-config-store";
 export function DesktopChatWindowPage() {
   const runtimeConfig = useAppRuntimeConfig();
   const baseUrl = runtimeConfig.apiBaseUrl;
-  const nativeDesktopShell = runtimeConfig.appPlatform === "desktop";
   const navigate = useNavigate();
   const hash = useRouterState({ select: (state) => state.location.hash });
   const routeState = useMemo(

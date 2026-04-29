@@ -89,14 +89,11 @@ export function shouldNavigateCurrentWindow(targetPath: string) {
   return Boolean(nextTarget) && getCurrentWindowTargetPath() !== nextTarget;
 }
 
-export async function focusMainDesktopWindow(_targetPath?: string) {
+export async function focusMainDesktopWindow() {
   return false;
 }
 
-export async function focusStandaloneDesktopWindow(
-  _label: string,
-  _targetPath?: string,
-) {
+export async function focusStandaloneDesktopWindow() {
   return false;
 }
 

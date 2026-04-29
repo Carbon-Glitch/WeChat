@@ -11,12 +11,9 @@ import {
   closeCurrentDesktopWindow,
   focusMainDesktopWindow,
 } from "../runtime/desktop-windowing";
-import { useAppRuntimeConfig } from "../runtime/runtime-config-store";
 
 export function DesktopNoteWindowPage() {
   const navigate = useNavigate();
-  const runtimeConfig = useAppRuntimeConfig();
-  const nativeDesktopShell = runtimeConfig.appPlatform === "desktop";
   const hash = useRouterState({ select: (state) => state.location.hash });
   const routeState = useMemo(
     () => parseDesktopNoteEditorRouteHash(hash),

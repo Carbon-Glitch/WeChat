@@ -35,7 +35,6 @@ import { useAppRuntimeConfig } from "../runtime/runtime-config-store";
 export function DesktopOfficialArticleWindowPage() {
   const runtimeConfig = useAppRuntimeConfig();
   const baseUrl = runtimeConfig.apiBaseUrl;
-  const nativeDesktopShell = runtimeConfig.appPlatform === "desktop";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const hash = useRouterState({ select: (state) => state.location.hash });

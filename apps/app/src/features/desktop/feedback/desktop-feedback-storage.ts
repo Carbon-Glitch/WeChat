@@ -93,25 +93,6 @@ function normalizeDesktopFeedbackHistory(value: unknown) {
   );
 }
 
-function normalizeDesktopFeedbackStore(value: unknown): DesktopFeedbackStore {
-  if (!value || typeof value !== "object") {
-    return {
-      draft: { ...defaultDesktopFeedbackDraft },
-      history: [] as DesktopFeedbackRecord[],
-    };
-  }
-
-  const parsed = value as {
-    draft?: Partial<DesktopFeedbackDraft>;
-    history?: unknown;
-  };
-
-  return {
-    draft: normalizeDesktopFeedbackDraft(parsed.draft),
-    history: normalizeDesktopFeedbackHistory(parsed.history),
-  };
-}
-
 function parseDesktopFeedbackDraftRaw(raw: string | null) {
   if (!raw) {
     return { ...defaultDesktopFeedbackDraft };

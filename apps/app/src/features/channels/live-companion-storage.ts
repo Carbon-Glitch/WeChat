@@ -98,25 +98,6 @@ function normalizeLiveHistory(value: unknown) {
   );
 }
 
-function normalizeLiveCompanionStore(value: unknown): LiveCompanionStore {
-  if (!value || typeof value !== "object") {
-    return {
-      draft: { ...defaultLiveDraft },
-      history: [] as LiveSessionRecord[],
-    };
-  }
-
-  const parsed = value as {
-    draft?: Partial<LiveDraft>;
-    history?: unknown;
-  };
-
-  return {
-    draft: normalizeLiveDraft(parsed.draft),
-    history: normalizeLiveHistory(parsed.history),
-  };
-}
-
 function parseLiveDraftRaw(raw: string | null) {
   if (!raw) {
     return { ...defaultLiveDraft };

@@ -58,11 +58,6 @@ function hasPersistedRuntimeConfigData(state: PersistedRuntimeConfigState) {
   return state.updatedAt !== null || Object.keys(state.config).length > 0;
 }
 
-function getPersistedRuntimeConfigTimestamp(state: PersistedRuntimeConfigState) {
-  const timestamp = Date.parse(state.updatedAt ?? "");
-  return Number.isFinite(timestamp) ? timestamp : 0;
-}
-
 function writePersistedRuntimeConfigState(state: PersistedRuntimeConfigState) {
   const storage = getStorage();
   if (!storage) {
@@ -81,53 +76,6 @@ function writePersistedRuntimeConfigState(state: PersistedRuntimeConfigState) {
 
   storage.removeItem(RUNTIME_CONFIG_STORAGE_KEY);
   storage.removeItem(RUNTIME_CONFIG_UPDATED_AT_STORAGE_KEY);
-}
-
-function normalizePersistedRuntimeConfigState(
-  value: unknown,
-): PersistedRuntimeConfigState {
-  if (!value || typeof value !== "object") {
-    return {
-      config: {},
-      updatedAt: null,
-    };
-  }
-
-  const parsed = value as {
-    config?: Partial<AppRuntimeConfig>;
-    updatedAt?: string | null;
-  };
-
-  if ("config" in parsed) {
-    return {
-      config:
-        parsed.config && typeof parsed.config === "object" ? parsed.config : {},
-      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : null,
-    };
-  }
-
-  return {
-    config: parsed as Partial<AppRuntimeConfig>,
-    updatedAt: null,
-  };
-}
-
-function parsePersistedRuntimeConfigState(raw: string | null | undefined) {
-  if (!raw) {
-    return {
-      config: {},
-      updatedAt: null,
-    } satisfies PersistedRuntimeConfigState;
-  }
-
-  try {
-    return normalizePersistedRuntimeConfigState(JSON.parse(raw) as unknown);
-  } catch {
-    return {
-      config: {},
-      updatedAt: null,
-    } satisfies PersistedRuntimeConfigState;
-  }
 }
 
 function hydrateDesktopRuntimeConfigFromNative() {
