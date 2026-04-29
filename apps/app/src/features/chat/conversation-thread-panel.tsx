@@ -1,5 +1,7 @@
 import {
   type ReactNode,
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useMemo,
@@ -26,7 +28,11 @@ import {
   type DesktopChatCallKind,
   type DesktopChatSidePanelMode,
 } from "./chat-header-actions";
-import { DesktopDirectCallPanel } from "./direct-call-panel-shell";
+const DesktopDirectCallPanel = lazy(() =>
+  import("./direct-call-panel-shell").then((m) => ({
+    default: m.DesktopDirectCallPanel,
+  })),
+);
 import { type DesktopChatCallAction } from "../desktop/chat/desktop-chat-route-state";
 import { buildChatBackgroundStyle } from "./backgrounds/chat-background-helpers";
 import { type ChatComposeShortcutAction } from "./chat-compose-shortcut-route";
@@ -608,7 +614,8 @@ export function ConversationThreadPanel({
 
         {isDesktop && desktopCallPanelState ? (
           <div className="relative h-full p-5">
-            <DesktopDirectCallPanel
+            <Suspense fallback={null}>
+              <DesktopDirectCallPanel
               kind={desktopCallPanelState.kind}
               conversationId={conversationId}
               characterId={participants[0]}
@@ -655,6 +662,7 @@ export function ConversationThreadPanel({
                 scrollToBottom("smooth");
               }}
             />
+            </Suspense>
           </div>
         ) : (
           <div

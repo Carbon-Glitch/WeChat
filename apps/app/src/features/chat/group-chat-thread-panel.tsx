@@ -1,5 +1,7 @@
 import {
   type ReactNode,
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useMemo,
@@ -38,7 +40,11 @@ import {
   type DesktopChatSidePanelMode,
 } from "./chat-header-actions";
 import { buildDesktopMobileCallHandoffHash } from "./mobile-call-handoff-route-state";
-import { DesktopGroupCallPanel } from "./group-call-panel-shell";
+const DesktopGroupCallPanel = lazy(() =>
+  import("./group-call-panel-shell").then((m) => ({
+    default: m.DesktopGroupCallPanel,
+  })),
+);
 import { type ChatRenderableMessage } from "../../components/chat-message-list";
 import { type ChatRouteContextNotice } from "./conversation-thread-panel";
 import { type ChatComposeShortcutAction } from "./chat-compose-shortcut-route";
@@ -1254,7 +1260,8 @@ export function GroupChatThreadPanel({
 
         {isDesktop && desktopCallPanelState ? (
           <div className="relative h-full p-5">
-            <DesktopGroupCallPanel
+            <Suspense fallback={null}>
+              <DesktopGroupCallPanel
               kind={desktopCallPanelState.kind}
               groupId={groupId}
               groupName={groupQuery.data?.name ?? "群聊"}
@@ -1335,6 +1342,7 @@ export function GroupChatThreadPanel({
                   });
               }}
             />
+            </Suspense>
           </div>
         ) : (
           <div

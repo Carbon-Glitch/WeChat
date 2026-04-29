@@ -137,9 +137,7 @@ export class ChatTurnAgentService {
           context.relationshipStage
             ? `关系阶段：${context.relationshipStage}。`
             : '',
-          context.dailyMood
-            ? `今日情绪：${context.dailyMood}。`
-            : '',
+          context.dailyMood ? `今日情绪：${context.dailyMood}。` : '',
           `角色当前状态：${context.currentActivity?.trim() || 'free'}。`,
           `这轮连续消息数：${context.ownerTurnMessages.length}。`,
         ].join('\n');
@@ -287,8 +285,10 @@ export class ChatTurnAgentService {
             agentContext.systemPrompt,
             '<sdk_chat_delivery_contract>',
             '你必须返回结构化 reply plan。',
-            '优先用 beats 规划这轮真实动作。beats 是按真实发出顺序排列的动作队列，支持 text / sticker / image_generate。',
+            '优先用 beats 规划这轮真实动作。beats 是按真实发出顺序排列的动作队列，支持 text / sticker / image_generate / pause / think。',
             'messages 是兼容字段，只保留 text beats 的文本；如果这轮只发表情包或图片，messages 可以为空。',
+            'pause beat：两个动作之间的停顿，模拟真人打字、思考或反应时间。durationMs 范围 300-5000。reason 可选：thinking/hesitating/reading/reacting/typing。',
+            'think beat：角色的内心OS，不会发给用户，但会影响后续行为的节奏感。只用于记录内心想法。',
             '把当前输入里的多条 user 消息视为同一个连续回合整体理解，不要只抓最后一句。',
             '回复长度规则（必须遵守）：NORMAL=1条短句(2-20字)；BURST=2-5个动作；SILENT=1条只发"。""…"或" "；ESSAY=1条长文(100-300字)；IGNORE=空。',
             '真人的回复经常只有2-5个字：哈哈、确实、笑死、？、嗯嗯、哦。',
@@ -303,8 +303,8 @@ export class ChatTurnAgentService {
             '只有在你真的要发图片附件时才填写 imageIntent。不要在 text beat 或 messages 里写“（发了一张……）”“[图片]”这种舞台说明冒充发图。',
             '当用户发来照片、现场图、证明图，然后用“该你了”“轮到你了”“你也来一张”这类社交语气把球踢回来时，如果角色会顺手回图，就调用 plan_image_share。',
             '如果要 BURST，必须让每个动作都像真人会真的单独发出去的一步。',
-            '所有 text beat 都必须语义完整、独立成立。',
-            '不要输出只剩逗号、顿号、连接词、铺垫词的半截 text beat。',
+            '所有 text beat 都应该尽量独立成立，但亲密关系下可以用自然的口语断句（如"就…""那个…"）。',
+            '不要输出只剩逗号、顿号、连接词、铺垫词的机械分割——如果要停顿，用 pause beat 而不是把一句话硬拆成半截。',
             '严禁长段落、书面语、客服话术（ESSAY 除外）。',
             `角色：${agentContext.profileName}；关系：${agentContext.relationship}。`,
             agentContext.relationshipStage
@@ -406,9 +406,7 @@ export class ChatTurnAgentService {
         const textMessages =
           agentOutput.beats
             ?.filter(
-              (
-                beat,
-              ): beat is Extract<StructuredReplyBeat, { kind: 'text' }> =>
+              (beat): beat is Extract<StructuredReplyBeat, { kind: 'text' }> =>
                 beat.kind === 'text',
             )
             .map((beat) => beat.text.trim())
@@ -416,6 +414,12 @@ export class ChatTurnAgentService {
         if (!textMessages.length) {
           return {
             tripwireTriggered: false,
+            outputInfo: {
+              isNatural: true,
+              problematicIndexes: [],
+              rationale: 'non_text_only_plan',
+              recommendation: 'keep',
+            },
           };
         }
 
