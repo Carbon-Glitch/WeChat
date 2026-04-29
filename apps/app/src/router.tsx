@@ -1,4 +1,15 @@
 import { lazy } from "react";
+
+function lazyRoute<T extends Record<string, React.ComponentType<any>>>(
+  factory: () => Promise<T>,
+  exportName: keyof T,
+) {
+  return lazy(async () => {
+    const mod = await factory();
+    return { default: mod[exportName] as React.ComponentType<any> };
+  });
+}
+
 import {
   createRootRoute,
   createRoute,
@@ -14,315 +25,129 @@ import { ContactsPage } from "./routes/contacts-page";
 import { DiscoverPage } from "./routes/discover-page";
 import { ProfilePage } from "./routes/profile-page";
 
-const SplashPage = lazy(async () => {
-  const mod = await import("./routes/splash-page");
-  return { default: mod.SplashPage };
-});
+const SplashPage = lazyRoute(() => import("./routes/splash-page"), "SplashPage");
 
-const WelcomePage = lazy(async () => {
-  const mod = await import("./routes/welcome-page");
-  return { default: mod.WelcomePage };
-});
+const WelcomePage = lazyRoute(() => import("./routes/welcome-page"), "WelcomePage");
 
-const MomentsPage = lazy(async () => {
-  const mod = await import("./routes/moments-page");
-  return { default: mod.MomentsPage };
-});
+const MomentsPage = lazyRoute(() => import("./routes/moments-page"), "MomentsPage");
 
-const MobileMomentsPublishPage = lazy(async () => {
-  const mod = await import("./routes/mobile-moments-publish-page");
-  return { default: mod.MobileMomentsPublishPage };
-});
+const MobileMomentsPublishPage = lazyRoute(() => import("./routes/mobile-moments-publish-page"), "MobileMomentsPublishPage");
 
-const FriendMomentsPage = lazy(async () => {
-  const mod = await import("./routes/friend-moments-page");
-  return { default: mod.FriendMomentsPage };
-});
+const FriendMomentsPage = lazyRoute(() => import("./routes/friend-moments-page"), "FriendMomentsPage");
 
-const MobileFriendMomentsPage = lazy(async () => {
-  const mod = await import("./routes/mobile-friend-moments-page");
-  return { default: mod.MobileFriendMomentsPage };
-});
+const MobileFriendMomentsPage = lazyRoute(() => import("./routes/mobile-friend-moments-page"), "MobileFriendMomentsPage");
 
-const LegacyFriendMomentsRedirectPage = lazy(async () => {
-  const mod = await import("./routes/legacy-friend-moments-redirect-page");
-  return { default: mod.LegacyFriendMomentsRedirectPage };
-});
+const LegacyFriendMomentsRedirectPage = lazyRoute(() => import("./routes/legacy-friend-moments-redirect-page"), "LegacyFriendMomentsRedirectPage");
 
-const FeedPage = lazy(async () => {
-  const mod = await import("./routes/feed-page");
-  return { default: mod.FeedPage };
-});
+const FeedPage = lazyRoute(() => import("./routes/feed-page"), "FeedPage");
 
-const ChannelsPage = lazy(async () => {
-  const mod = await import("./routes/channels-page");
-  return { default: mod.ChannelsPage };
-});
+const ChannelsPage = lazyRoute(() => import("./routes/channels-page"), "ChannelsPage");
 
-const ChannelAuthorPage = lazy(async () => {
-  const mod = await import("./routes/channel-author-page");
-  return { default: mod.ChannelAuthorPage };
-});
+const ChannelAuthorPage = lazyRoute(() => import("./routes/channel-author-page"), "ChannelAuthorPage");
 
-const SearchPage = lazy(async () => {
-  const mod = await import("./routes/search-page");
-  return { default: mod.SearchPage };
-});
+const SearchPage = lazyRoute(() => import("./routes/search-page"), "SearchPage");
 
-const GamesPage = lazy(async () => {
-  const mod = await import("./routes/games-page");
-  return { default: mod.GamesPage };
-});
+const GamesPage = lazyRoute(() => import("./routes/games-page"), "GamesPage");
 
-const MiniProgramsPage = lazy(async () => {
-  const mod = await import("./routes/mini-programs-page");
-  return { default: mod.MiniProgramsPage };
-});
+const MiniProgramsPage = lazyRoute(() => import("./routes/mini-programs-page"), "MiniProgramsPage");
 
-const DiscoverEncounterPage = lazy(async () => {
-  const mod = await import("./routes/discover-encounter-page");
-  return { default: mod.DiscoverEncounterPage };
-});
+const DiscoverEncounterPage = lazyRoute(() => import("./routes/discover-encounter-page"), "DiscoverEncounterPage");
 
-const DiscoverScenePage = lazy(async () => {
-  const mod = await import("./routes/discover-scene-page");
-  return { default: mod.DiscoverScenePage };
-});
+const DiscoverScenePage = lazyRoute(() => import("./routes/discover-scene-page"), "DiscoverScenePage");
 
-const DiscoverFeedPage = lazy(async () => {
-  const mod = await import("./routes/discover-feed-page");
-  return { default: mod.DiscoverFeedPage };
-});
+const DiscoverFeedPage = lazyRoute(() => import("./routes/discover-feed-page"), "DiscoverFeedPage");
 
-const DiscoverChannelsPage = lazy(async () => {
-  const mod = await import("./routes/channels-page");
-  return { default: mod.ChannelsPage };
-});
+const DiscoverChannelsPage = lazyRoute(() => import("./routes/channels-page"), "ChannelsPage");
 
-const StarredFriendsPage = lazy(async () => {
-  const mod = await import("./routes/starred-friends-page");
-  return { default: mod.StarredFriendsPage };
-});
+const StarredFriendsPage = lazyRoute(() => import("./routes/starred-friends-page"), "StarredFriendsPage");
 
-const WorldCharactersPage = lazy(async () => {
-  const mod = await import("./routes/world-characters-page");
-  return { default: mod.WorldCharactersPage };
-});
+const WorldCharactersPage = lazyRoute(() => import("./routes/world-characters-page"), "WorldCharactersPage");
 
-const OfficialAccountsPage = lazy(async () => {
-  const mod = await import("./routes/official-accounts-page");
-  return { default: mod.OfficialAccountsPage };
-});
+const OfficialAccountsPage = lazyRoute(() => import("./routes/official-accounts-page"), "OfficialAccountsPage");
 
-const GroupContactsPage = lazy(async () => {
-  const mod = await import("./routes/group-contacts-page");
-  return { default: mod.GroupContactsPage };
-});
+const GroupContactsPage = lazyRoute(() => import("./routes/group-contacts-page"), "GroupContactsPage");
 
-const TagsPage = lazy(async () => {
-  const mod = await import("./routes/tags-page");
-  return { default: mod.TagsPage };
-});
+const TagsPage = lazyRoute(() => import("./routes/tags-page"), "TagsPage");
 
-const OfficialAccountDetailPage = lazy(async () => {
-  const mod = await import("./routes/official-account-detail-page");
-  return { default: mod.OfficialAccountDetailPage };
-});
+const OfficialAccountDetailPage = lazyRoute(() => import("./routes/official-account-detail-page"), "OfficialAccountDetailPage");
 
-const OfficialAccountArticlePage = lazy(async () => {
-  const mod = await import("./routes/official-account-article-page");
-  return { default: mod.OfficialAccountArticlePage };
-});
+const OfficialAccountArticlePage = lazyRoute(() => import("./routes/official-account-article-page"), "OfficialAccountArticlePage");
 
-const OfficialAccountServicePage = lazy(async () => {
-  const mod = await import("./routes/official-account-service-page");
-  return { default: mod.OfficialAccountServicePage };
-});
+const OfficialAccountServicePage = lazyRoute(() => import("./routes/official-account-service-page"), "OfficialAccountServicePage");
 
-const SubscriptionInboxPage = lazy(async () => {
-  const mod = await import("./routes/subscription-inbox-page");
-  return { default: mod.SubscriptionInboxPage };
-});
+const SubscriptionInboxPage = lazyRoute(() => import("./routes/subscription-inbox-page"), "SubscriptionInboxPage");
 
-const ProfileSettingsPage = lazy(async () => {
-  const mod = await import("./routes/profile-settings-page");
-  return { default: mod.ProfileSettingsPage };
-});
+const ProfileSettingsPage = lazyRoute(() => import("./routes/profile-settings-page"), "ProfileSettingsPage");
 
-const DesktopMobilePage = lazy(async () => {
-  const mod = await import("./routes/desktop-mobile-page");
-  return { default: mod.DesktopMobilePage };
-});
+const DesktopMobilePage = lazyRoute(() => import("./routes/desktop-mobile-page"), "DesktopMobilePage");
 
-const DesktopChatFilesPage = lazy(async () => {
-  const mod = await import("./routes/desktop-chat-files-page");
-  return { default: mod.DesktopChatFilesPage };
-});
+const DesktopChatFilesPage = lazyRoute(() => import("./routes/desktop-chat-files-page"), "DesktopChatFilesPage");
 
-const DesktopChatHistoryPage = lazy(async () => {
-  const mod = await import("./routes/desktop-chat-history-page");
-  return { default: mod.DesktopChatHistoryPage };
-});
+const DesktopChatHistoryPage = lazyRoute(() => import("./routes/desktop-chat-history-page"), "DesktopChatHistoryPage");
 
-const DesktopChatImageViewerPage = lazy(async () => {
-  const mod = await import("./routes/desktop-chat-image-viewer-page");
-  return { default: mod.DesktopChatImageViewerPage };
-});
+const DesktopChatImageViewerPage = lazyRoute(() => import("./routes/desktop-chat-image-viewer-page"), "DesktopChatImageViewerPage");
 
-const DesktopChatWindowPage = lazy(async () => {
-  const mod = await import("./routes/desktop-chat-window-page");
-  return { default: mod.DesktopChatWindowPage };
-});
+const DesktopChatWindowPage = lazyRoute(() => import("./routes/desktop-chat-window-page"), "DesktopChatWindowPage");
 
-const DesktopOfficialArticleWindowPage = lazy(async () => {
-  const mod = await import("./routes/desktop-official-article-window-page");
-  return { default: mod.DesktopOfficialArticleWindowPage };
-});
+const DesktopOfficialArticleWindowPage = lazyRoute(() => import("./routes/desktop-official-article-window-page"), "DesktopOfficialArticleWindowPage");
 
-const DesktopNoteWindowPage = lazy(async () => {
-  const mod = await import("./routes/desktop-note-window-page");
-  return { default: mod.DesktopNoteWindowPage };
-});
+const DesktopNoteWindowPage = lazyRoute(() => import("./routes/desktop-note-window-page"), "DesktopNoteWindowPage");
 
-const DesktopFeedbackPage = lazy(async () => {
-  const mod = await import("./routes/desktop-feedback-page");
-  return { default: mod.DesktopFeedbackPage };
-});
+const DesktopFeedbackPage = lazyRoute(() => import("./routes/desktop-feedback-page"), "DesktopFeedbackPage");
 
-const DesktopAddFriendPage = lazy(async () => {
-  const mod = await import("./routes/desktop-add-friend-page");
-  return { default: mod.DesktopAddFriendPage };
-});
+const DesktopAddFriendPage = lazyRoute(() => import("./routes/desktop-add-friend-page"), "DesktopAddFriendPage");
 
-const DesktopSettingsPage = lazy(async () => {
-  const mod = await import("./routes/desktop-settings-page");
-  return { default: mod.DesktopSettingsPage };
-});
+const DesktopSettingsPage = lazyRoute(() => import("./routes/desktop-settings-page"), "DesktopSettingsPage");
 
-const LiveCompanionPage = lazy(async () => {
-  const mod = await import("./routes/live-companion-page");
-  return { default: mod.LiveCompanionPage };
-});
+const LiveCompanionPage = lazyRoute(() => import("./routes/live-companion-page"), "LiveCompanionPage");
 
-const ChatRoomPage = lazy(async () => {
-  const mod = await import("./routes/chat-room-page");
-  return { default: mod.ChatRoomPage };
-});
+const ChatRoomPage = lazyRoute(() => import("./routes/chat-room-page"), "ChatRoomPage");
 
-const ChatVoiceCallPage = lazy(async () => {
-  const mod = await import("./routes/chat-voice-call-page");
-  return { default: mod.ChatVoiceCallPage };
-});
+const ChatVoiceCallPage = lazyRoute(() => import("./routes/chat-voice-call-page"), "ChatVoiceCallPage");
 
-const ChatVideoCallPage = lazy(async () => {
-  const mod = await import("./routes/chat-video-call-page");
-  return { default: mod.ChatVideoCallPage };
-});
+const ChatVideoCallPage = lazyRoute(() => import("./routes/chat-video-call-page"), "ChatVideoCallPage");
 
-const GroupVoiceCallPage = lazy(async () => {
-  const mod = await import("./routes/group-voice-call-page");
-  return { default: mod.GroupVoiceCallPage };
-});
+const GroupVoiceCallPage = lazyRoute(() => import("./routes/group-voice-call-page"), "GroupVoiceCallPage");
 
-const GroupVideoCallPage = lazy(async () => {
-  const mod = await import("./routes/group-video-call-page");
-  return { default: mod.GroupVideoCallPage };
-});
+const GroupVideoCallPage = lazyRoute(() => import("./routes/group-video-call-page"), "GroupVideoCallPage");
 
-const ChatBackgroundPage = lazy(async () => {
-  const mod = await import("./routes/chat-background-page");
-  return { default: mod.ChatBackgroundPage };
-});
+const ChatBackgroundPage = lazyRoute(() => import("./routes/chat-background-page"), "ChatBackgroundPage");
 
-const GroupChatBackgroundPage = lazy(async () => {
-  const mod = await import("./routes/group-chat-background-page");
-  return { default: mod.GroupChatBackgroundPage };
-});
+const GroupChatBackgroundPage = lazyRoute(() => import("./routes/group-chat-background-page"), "GroupChatBackgroundPage");
 
-const ChatDetailsPage = lazy(async () => {
-  const mod = await import("./routes/chat-details-page");
-  return { default: mod.ChatDetailsPage };
-});
+const ChatDetailsPage = lazyRoute(() => import("./routes/chat-details-page"), "ChatDetailsPage");
 
-const ChatMessageSearchPage = lazy(async () => {
-  const mod = await import("./routes/chat-message-search-page");
-  return { default: mod.ChatMessageSearchPage };
-});
+const ChatMessageSearchPage = lazyRoute(() => import("./routes/chat-message-search-page"), "ChatMessageSearchPage");
 
-const CharacterDetailPage = lazy(async () => {
-  const mod = await import("./routes/character-detail-page");
-  return { default: mod.CharacterDetailPage };
-});
+const CharacterDetailPage = lazyRoute(() => import("./routes/character-detail-page"), "CharacterDetailPage");
 
-const FriendRequestsPage = lazy(async () => {
-  const mod = await import("./routes/friend-requests-page");
-  return { default: mod.FriendRequestsPage };
-});
+const FriendRequestsPage = lazyRoute(() => import("./routes/friend-requests-page"), "FriendRequestsPage");
 
-const GroupChatPage = lazy(async () => {
-  const mod = await import("./routes/group-chat-page");
-  return { default: mod.GroupChatPage };
-});
+const GroupChatPage = lazyRoute(() => import("./routes/group-chat-page"), "GroupChatPage");
 
-const GroupChatDetailsPage = lazy(async () => {
-  const mod = await import("./routes/group-chat-details-page");
-  return { default: mod.GroupChatDetailsPage };
-});
+const GroupChatDetailsPage = lazyRoute(() => import("./routes/group-chat-details-page"), "GroupChatDetailsPage");
 
-const GroupChatNameEditPage = lazy(async () => {
-  const mod = await import("./routes/group-chat-edit-page");
-  return { default: mod.GroupChatNameEditPage };
-});
+const GroupChatNameEditPage = lazyRoute(() => import("./routes/group-chat-edit-page"), "GroupChatNameEditPage");
 
-const GroupChatNicknameEditPage = lazy(async () => {
-  const mod = await import("./routes/group-chat-edit-page");
-  return { default: mod.GroupChatNicknameEditPage };
-});
+const GroupChatNicknameEditPage = lazyRoute(() => import("./routes/group-chat-edit-page"), "GroupChatNicknameEditPage");
 
-const GroupAnnouncementPage = lazy(async () => {
-  const mod = await import("./routes/group-announcement-page");
-  return { default: mod.GroupAnnouncementPage };
-});
+const GroupAnnouncementPage = lazyRoute(() => import("./routes/group-announcement-page"), "GroupAnnouncementPage");
 
-const GroupQrPage = lazy(async () => {
-  const mod = await import("./routes/group-qr-page");
-  return { default: mod.GroupQrPage };
-});
+const GroupQrPage = lazyRoute(() => import("./routes/group-qr-page"), "GroupQrPage");
 
-const GroupMessageSearchPage = lazy(async () => {
-  const mod = await import("./routes/group-message-search-page");
-  return { default: mod.GroupMessageSearchPage };
-});
+const GroupMessageSearchPage = lazyRoute(() => import("./routes/group-message-search-page"), "GroupMessageSearchPage");
 
-const GroupMemberAddPage = lazy(async () => {
-  const mod = await import("./routes/group-member-picker-page");
-  return { default: mod.GroupMemberAddPage };
-});
+const GroupMemberAddPage = lazyRoute(() => import("./routes/group-member-picker-page"), "GroupMemberAddPage");
 
-const GroupMemberRemovePage = lazy(async () => {
-  const mod = await import("./routes/group-member-picker-page");
-  return { default: mod.GroupMemberRemovePage };
-});
+const GroupMemberRemovePage = lazyRoute(() => import("./routes/group-member-picker-page"), "GroupMemberRemovePage");
 
-const CreateGroupPage = lazy(async () => {
-  const mod = await import("./routes/create-group-page");
-  return { default: mod.CreateGroupPage };
-});
+const CreateGroupPage = lazyRoute(() => import("./routes/create-group-page"), "CreateGroupPage");
 
-const LegalPrivacyPage = lazy(async () => {
-  const mod = await import("./routes/legal-privacy-page");
-  return { default: mod.LegalPrivacyPage };
-});
+const LegalPrivacyPage = lazyRoute(() => import("./routes/legal-privacy-page"), "LegalPrivacyPage");
 
-const LegalTermsPage = lazy(async () => {
-  const mod = await import("./routes/legal-terms-page");
-  return { default: mod.LegalTermsPage };
-});
+const LegalTermsPage = lazyRoute(() => import("./routes/legal-terms-page"), "LegalTermsPage");
 
-const LegalCommunityPage = lazy(async () => {
-  const mod = await import("./routes/legal-community-page");
-  return { default: mod.LegalCommunityPage };
-});
+const LegalCommunityPage = lazyRoute(() => import("./routes/legal-community-page"), "LegalCommunityPage");
 
 const rootRoute = createRootRoute({
   component: RootLayout,
