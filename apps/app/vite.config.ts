@@ -44,7 +44,6 @@ function resolveManualChunk(id: string) {
     }
 
     if (
-      normalizedId.includes("/@tauri-apps/api/") ||
       normalizedId.includes("/@capacitor/core/")
     ) {
       return "vendor-shell";
