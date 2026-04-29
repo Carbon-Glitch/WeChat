@@ -8,6 +8,12 @@ import {
 import { RootLayout } from "./features/shell/root-layout";
 import { useWorldOwnerStore } from "./store/world-owner-store";
 
+// 核心 Tab 页面同步加载，消除切换闪屏
+import { ChatListPage } from "./routes/chat-list-page";
+import { ContactsPage } from "./routes/contacts-page";
+import { DiscoverPage } from "./routes/discover-page";
+import { ProfilePage } from "./routes/profile-page";
+
 const SplashPage = lazy(async () => {
   const mod = await import("./routes/splash-page");
   return { default: mod.SplashPage };
@@ -16,11 +22,6 @@ const SplashPage = lazy(async () => {
 const WelcomePage = lazy(async () => {
   const mod = await import("./routes/welcome-page");
   return { default: mod.WelcomePage };
-});
-
-const ChatListPage = lazy(async () => {
-  const mod = await import("./routes/chat-list-page");
-  return { default: mod.ChatListPage };
 });
 
 const FavoritesPage = lazy(async () => {
@@ -83,11 +84,6 @@ const MiniProgramsPage = lazy(async () => {
   return { default: mod.MiniProgramsPage };
 });
 
-const DiscoverPage = lazy(async () => {
-  const mod = await import("./routes/discover-page");
-  return { default: mod.DiscoverPage };
-});
-
 const DiscoverEncounterPage = lazy(async () => {
   const mod = await import("./routes/discover-encounter-page");
   return { default: mod.DiscoverEncounterPage };
@@ -106,11 +102,6 @@ const DiscoverFeedPage = lazy(async () => {
 const DiscoverChannelsPage = lazy(async () => {
   const mod = await import("./routes/channels-page");
   return { default: mod.ChannelsPage };
-});
-
-const ContactsPage = lazy(async () => {
-  const mod = await import("./routes/contacts-page");
-  return { default: mod.ContactsPage };
 });
 
 const StarredFriendsPage = lazy(async () => {
@@ -156,11 +147,6 @@ const OfficialAccountServicePage = lazy(async () => {
 const SubscriptionInboxPage = lazy(async () => {
   const mod = await import("./routes/subscription-inbox-page");
   return { default: mod.SubscriptionInboxPage };
-});
-
-const ProfilePage = lazy(async () => {
-  const mod = await import("./routes/profile-page");
-  return { default: mod.ProfilePage };
 });
 
 const ProfileSettingsPage = lazy(async () => {

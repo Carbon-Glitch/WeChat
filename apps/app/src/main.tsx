@@ -6,6 +6,7 @@ import { AppLocaleProvider } from "@yinjie/i18n";
 import "@yinjie/ui/tokens.css";
 import "./index.css";
 import { BootstrapScreen } from "./components/bootstrap-screen";
+import { TabSwitchPlaceholder } from "./components/tab-switch-placeholder";
 import { queryClient } from "./lib/query-client";
 import { configureContractsRuntime } from "./lib/runtime-config";
 import { router } from "./router";
@@ -71,7 +72,7 @@ async function bootstrap() {
     <React.StrictMode>
       <AppLocaleProvider surface="app" fallback={<BootstrapScreen />}>
         <QueryClientProvider client={queryClient}>
-          <Suspense fallback={<BootstrapScreen />}>
+          <Suspense fallback={<TabSwitchPlaceholder />}>
             <RouterProvider router={router} />
           </Suspense>
         </QueryClientProvider>
