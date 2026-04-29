@@ -24,11 +24,6 @@ const WelcomePage = lazy(async () => {
   return { default: mod.WelcomePage };
 });
 
-const FavoritesPage = lazy(async () => {
-  const mod = await import("./routes/favorites-page");
-  return { default: mod.FavoritesPage };
-});
-
 const MomentsPage = lazy(async () => {
   const mod = await import("./routes/moments-page");
   return { default: mod.MomentsPage };
@@ -314,11 +309,6 @@ const CreateGroupPage = lazy(async () => {
   return { default: mod.CreateGroupPage };
 });
 
-const NotesPage = lazy(async () => {
-  const mod = await import("./routes/notes-page");
-  return { default: mod.NotesPage };
-});
-
 const LegalPrivacyPage = lazy(async () => {
   const mod = await import("./routes/legal-privacy-page");
   return { default: mod.LegalPrivacyPage };
@@ -416,15 +406,6 @@ const desktopFriendMomentsRoute = createRoute({
   path: "/desktop/friend-moments/$characterId",
   beforeLoad: requireWorldReady,
   component: FriendMomentsPage,
-});
-
-const favoritesRoute = createRoute({
-  getParentRoute: () => tabsRoute,
-  path: "/favorites",
-  beforeLoad: () => {
-    throw redirect({ to: "/tabs/chat" });
-  },
-  component: FavoritesPage,
 });
 
 const feedRoute = createRoute({
@@ -694,13 +675,6 @@ const createGroupRoute = createRoute({
   component: CreateGroupPage,
 });
 
-const notesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/notes",
-  beforeLoad: requireWorldReady,
-  component: NotesPage,
-});
-
 const discoverMomentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/discover/moments",
@@ -872,7 +846,6 @@ const routeTree = rootRoute.addChildren([
   setupRoute,
   tabsRoute.addChildren([
     chatListRoute,
-    favoritesRoute,
     momentsRoute,
     friendMomentsRoute,
     feedRoute,
@@ -915,7 +888,6 @@ const routeTree = rootRoute.addChildren([
   groupMemberAddRoute,
   groupMemberRemoveRoute,
   createGroupRoute,
-  notesRoute,
   discoverMomentsRoute,
   discoverMomentsPublishRoute,
   discoverEncounterRoute,

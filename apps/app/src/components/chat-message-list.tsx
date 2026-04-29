@@ -258,25 +258,11 @@ async function buildDesktopAddFriendRouteHashOnDemand(input: {
   return buildDesktopAddFriendRouteHash(input);
 }
 
-async function buildDesktopNoteWindowRouteHashOnDemand(input: {
+async function buildDesktopNoteWindowRouteHashOnDemand(_input: {
   noteId: string;
   returnTo?: string;
 }) {
-  const [{ buildDesktopNoteWindowRouteHash }, { createDesktopNoteDraft }] =
-    await Promise.all([
-      import("../features/favorites/note-window-route-state"),
-      import("../features/favorites/note-drafts-storage"),
-    ]);
-  const draft = createDesktopNoteDraft({
-    draftId: input.noteId,
-    noteId: input.noteId,
-  });
-
-  return buildDesktopNoteWindowRouteHash({
-    draftId: draft.draftId,
-    noteId: input.noteId,
-    returnTo: input.returnTo,
-  });
+  return "";
 }
 
 function SelectionModeActionButton({

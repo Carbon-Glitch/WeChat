@@ -6,7 +6,6 @@ import {
   buildCharacterDetailRouteHash,
   parseCharacterDetailRouteState,
 } from "../contacts/character-detail-route-state";
-import { buildDesktopFavoritesWorkspaceRouteHash } from "../favorites/favorites-route-state";
 import {
   buildMobileChatRouteHash,
   parseMobileChatRouteState,
@@ -282,17 +281,6 @@ function resolveDesktopWorkspaceNavigationTarget(
     return {
       to: "/tabs/favorites",
       hash: target.hash,
-    } satisfies SearchNavigationTarget;
-  }
-
-  if (target.to === "/notes") {
-    return {
-      to: "/tabs/favorites",
-      hash:
-        target.hash ??
-        buildDesktopFavoritesWorkspaceRouteHash({
-          category: "notes",
-        }),
     } satisfies SearchNavigationTarget;
   }
 

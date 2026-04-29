@@ -26,7 +26,7 @@ import {
 import {
   buildOfficialAccountFavoriteRecord,
   buildOfficialArticleSummaryFavoriteRecord,
-} from "../favorites/official-account-favorite-records";
+} from "../../favorites/official-account-favorite-records";
 import {
   hydrateDesktopFavoritesFromNative,
   readDesktopFavorites,
