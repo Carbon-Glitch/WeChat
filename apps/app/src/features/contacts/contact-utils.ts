@@ -1,4 +1,9 @@
-import type { Character, FriendListItem } from "@yinjie/contracts";
+import {
+  ACTION_OPERATOR_SOURCE_KEY,
+  SELF_CHARACTER_SOURCE_KEY,
+  type Character,
+  type FriendListItem,
+} from "@yinjie/contracts";
 
 const latinSectionOrder = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
@@ -76,9 +81,19 @@ export function createWorldCharacterDirectoryItems(
 }
 
 export function shouldIncludeInWorldCharacterDirectory(
-  character: Pick<Character, "id" | "sourceType">,
+  character: Pick<Character, "id" | "sourceType" | "sourceKey">,
   friendIds: ReadonlySet<string>,
 ) {
+  const sourceKey = character.sourceKey?.trim() ?? "";
+  if (
+    character.sourceType === "model_persona" ||
+    sourceKey.startsWith("model_persona:") ||
+    sourceKey === SELF_CHARACTER_SOURCE_KEY ||
+    sourceKey === ACTION_OPERATOR_SOURCE_KEY
+  ) {
+    return false;
+  }
+
   return (
     character.sourceType === "default_seed" || !friendIds.has(character.id)
   );

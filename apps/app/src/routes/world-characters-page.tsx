@@ -8,10 +8,11 @@ import {
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, Search, UserPlus } from "lucide-react";
+import { ArrowLeft, ChevronRight, Search, UserPlus } from "lucide-react";
 import { getFriends, listCharacters } from "@yinjie/contracts";
 import { AppPage, Button, cn } from "@yinjie/ui";
 import { AvatarChip } from "../components/avatar-chip";
+import { AvatarPreviewDialog } from "../components/avatar-preview-dialog";
 import { RouteRedirectState } from "../components/route-redirect-state";
 import { TabPageTopBar } from "../components/tab-page-top-bar";
 import { buildCharacterDetailRouteHash } from "../features/contacts/character-detail-route-state";
@@ -75,6 +76,10 @@ function MobileWorldCharactersPage() {
   const hash = useRouterState({ select: (state) => state.location.hash });
   const routeState = parseWorldCharactersRouteState(hash);
   const [searchText, setSearchText] = useState(routeState.keyword);
+  const [avatarPreview, setAvatarPreview] = useState<{
+    name: string;
+    src?: string | null;
+  } | null>(null);
   const normalizedHash = hash.startsWith("#") ? hash.slice(1) : hash;
   const safeReturnPath =
     routeState.returnPath && !isDesktopOnlyPath(routeState.returnPath)
@@ -351,32 +356,46 @@ function MobileWorldCharactersPage() {
                   {section.title}
                 </div>
                 {section.items.map((item, index) => (
-                  <button
+                  <div
                     key={item.character.id}
-                    type="button"
-                    onClick={() => {
-                      void navigate({
-                        to: "/character/$characterId",
-                        params: { characterId: item.character.id },
-                        hash: buildCharacterDetailRouteHash({
-                          returnPath: "/contacts/world-characters",
-                          returnHash: currentRouteHash || undefined,
-                        }),
-                      });
-                    }}
                     className={cn(
-                      "flex w-full items-center gap-3 bg-[color:var(--bg-canvas-elevated)] px-4 py-2.5 text-left transition-colors hover:bg-[color:var(--surface-card-hover)]",
+                      "flex items-center gap-3 bg-[color:var(--bg-canvas-elevated)] px-4 py-2.5 transition-colors hover:bg-[color:var(--surface-card-hover)]",
                       index > 0
                         ? "border-t border-[color:var(--border-faint)]"
                         : undefined,
                     )}
                   >
-                    <AvatarChip
-                      name={item.character.name}
-                      src={item.character.avatar}
-                      size="wechat"
-                    />
-                    <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAvatarPreview({
+                          name: item.character.name,
+                          src: item.character.avatar,
+                        })
+                      }
+                      className="shrink-0 rounded-xl transition-transform hover:scale-[1.03]"
+                      title="查看头像大图"
+                    >
+                      <AvatarChip
+                        name={item.character.name}
+                        src={item.character.avatar}
+                        size="wechat"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigate({
+                          to: "/character/$characterId",
+                          params: { characterId: item.character.id },
+                          hash: buildCharacterDetailRouteHash({
+                            returnPath: "/contacts/world-characters",
+                            returnHash: currentRouteHash || undefined,
+                          }),
+                        });
+                      }}
+                      className="min-w-0 flex-1 text-left"
+                    >
                       <div className="truncate text-[14px] text-[color:var(--text-primary)]">
                         {item.character.name}
                       </div>
@@ -385,14 +404,25 @@ function MobileWorldCharactersPage() {
                           item.character.currentStatus?.trim() ||
                           "查看角色资料"}
                       </div>
-                    </div>
-                  </button>
+                    </button>
+                    <ChevronRight
+                      size={16}
+                      className="shrink-0 text-[color:var(--text-dim)]"
+                    />
+                  </div>
                 ))}
               </div>
             ))}
           </section>
         ) : null}
       </div>
+      <AvatarPreviewDialog
+        open={Boolean(avatarPreview)}
+        name={avatarPreview?.name ?? "头像"}
+        src={avatarPreview?.src}
+        subtitle="世界角色头像"
+        onClose={() => setAvatarPreview(null)}
+      />
     </AppPage>
   );
 }

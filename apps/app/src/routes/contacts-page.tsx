@@ -14,6 +14,8 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   BookText,
   BookUser,
+  ChevronRight,
+  MessageCircleMore,
   Plus,
   QrCode,
   Search,
@@ -42,6 +44,7 @@ import {
 } from "@yinjie/contracts";
 import { AppPage, Button, InlineNotice, cn } from "@yinjie/ui";
 import { AvatarChip } from "../components/avatar-chip";
+import { AvatarPreviewDialog } from "../components/avatar-preview-dialog";
 import { EmptyState } from "../components/empty-state";
 import { RouteRedirectState } from "../components/route-redirect-state";
 import { TabPageTopBar } from "../components/tab-page-top-bar";
@@ -283,6 +286,10 @@ export function ContactsPage() {
   const routeState = parseDesktopContactsRouteState(hash);
   const [searchText, setSearchText] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<{
+    name: string;
+    src?: string | null;
+  } | null>(null);
   const [showWorldCharacters, setShowWorldCharacters] = useState(
     routeState.showWorldCharacters,
   );
@@ -1424,6 +1431,7 @@ export function ContactsPage() {
             setDesktopSelection(nextSelection);
             commitDesktopRouteState(nextSelection, true);
           }}
+          onPreviewAvatar={setAvatarPreview}
           detailContent={
             desktopSelection?.kind === "new-friends" ? (
               <DesktopContactsFriendRequestsPane
@@ -1653,6 +1661,7 @@ export function ContactsPage() {
                     ? handleOpenSelectedFriendMoments
                     : undefined
                 }
+                onPreviewAvatar={setAvatarPreview}
                 onStartChat={
                   selectedFriendItem
                     ? () => handleStartChat(selectedFriendItem.character.id)
@@ -1959,6 +1968,14 @@ export function ContactsPage() {
                     key={item.character.id}
                     item={item}
                     index={index}
+                    pendingCharacterId={pendingCharacterId}
+                    onPreviewAvatar={() =>
+                      setAvatarPreview({
+                        name: item.displayName,
+                        src: item.character.avatar,
+                      })
+                    }
+                    onStartChat={() => handleStartChat(item.character.id)}
                     onClick={() => handleOpenProfile(item.character.id)}
                   />
                 ))}
@@ -1977,6 +1994,13 @@ export function ContactsPage() {
           />
         ) : null}
       </AppPage>
+      <AvatarPreviewDialog
+        open={Boolean(avatarPreview)}
+        name={avatarPreview?.name ?? "头像"}
+        src={avatarPreview?.src}
+        subtitle="联系人头像"
+        onClose={() => setAvatarPreview(null)}
+      />
     </div>
   );
 }
@@ -1987,6 +2011,8 @@ function FriendListRow({
   pendingCharacterId,
   desktop = false,
   active = false,
+  onPreviewAvatar,
+  onStartChat,
   onClick,
   onDoubleClick,
 }: {
@@ -1995,16 +2021,16 @@ function FriendListRow({
   pendingCharacterId?: string | null;
   desktop?: boolean;
   active?: boolean;
+  onPreviewAvatar?: () => void;
+  onStartChat?: () => void;
   onClick: () => void;
   onDoubleClick?: () => void;
 }) {
+  const chatPending = pendingCharacterId === item.character.id;
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      onDoubleClick={onDoubleClick}
+    <div
       className={cn(
-        "flex w-full items-center gap-3 bg-[color:var(--bg-canvas-elevated)] text-left transition-colors",
+        "flex items-center gap-3 bg-[color:var(--bg-canvas-elevated)] transition-colors",
         desktop
           ? "px-4 py-3.5 hover:bg-[color:var(--surface-console)]"
           : "px-4 py-2.5 hover:bg-[color:var(--surface-card-hover)]",
@@ -2014,23 +2040,48 @@ function FriendListRow({
           : undefined,
       )}
     >
-      <AvatarChip
-        name={item.character.name}
-        src={item.character.avatar}
-        size="wechat"
-      />
-      <div className="min-w-0 flex-1">
-        <div
-          className={cn(
-            "truncate text-[color:var(--text-primary)]",
-            desktop ? "text-[16px]" : "text-[14px]",
-          )}
-        >
-          {item.displayName}
+      <button
+        type="button"
+        onClick={onPreviewAvatar}
+        disabled={!onPreviewAvatar}
+        className={cn(
+          "shrink-0 rounded-xl transition-transform",
+          onPreviewAvatar ? "cursor-zoom-in hover:scale-[1.03]" : undefined,
+        )}
+        title={onPreviewAvatar ? "查看头像大图" : undefined}
+      >
+        <AvatarChip
+          name={item.character.name}
+          src={item.character.avatar}
+          size="wechat"
+        />
+      </button>
+      <button
+        type="button"
+        onClick={onClick}
+        onDoubleClick={onDoubleClick}
+        className="min-w-0 flex-1 text-left"
+      >
+        <div className="flex items-center gap-1.5">
+          <div
+            className={cn(
+              "truncate text-[color:var(--text-primary)]",
+              desktop ? "text-[16px]" : "text-[14px]",
+            )}
+          >
+            {item.displayName}
+          </div>
+          {item.friendship.isStarred ? (
+            <Star
+              size={13}
+              className="shrink-0 text-[#f3a311]"
+              fill="currentColor"
+            />
+          ) : null}
         </div>
         {desktop ? (
           <div className="mt-0.5 truncate text-xs text-[color:var(--text-muted)]">
-            {pendingCharacterId === item.character.id
+            {chatPending
               ? "正在打开会话..."
               : item.displayName !== item.character.name
                 ? `昵称：${item.character.name}`
@@ -2038,16 +2089,42 @@ function FriendListRow({
                   item.character.relationship ||
                   "保持联系"}
           </div>
-        ) : null}
-      </div>
-      {item.friendship.isStarred ? (
-        <Star
-          size={15}
-          className="shrink-0 text-[#f3a311]"
-          fill="currentColor"
+        ) : (
+          <div className="mt-0.5 truncate text-[11px] text-[color:var(--text-muted)]">
+            {item.displayName !== item.character.name
+              ? `昵称：${item.character.name}`
+              : item.character.currentStatus?.trim() ||
+                item.character.relationship ||
+                "保持联系"}
+          </div>
+        )}
+      </button>
+      {onStartChat ? (
+        <button
+          type="button"
+          onClick={onStartChat}
+          disabled={chatPending}
+          className={cn(
+            "flex h-8 shrink-0 items-center rounded-full transition",
+            desktop
+              ? "gap-1 border border-[rgba(7,193,96,0.18)] bg-[rgba(7,193,96,0.08)] px-3 text-[11px] font-medium text-[#0a9b4d] hover:bg-[rgba(7,193,96,0.14)]"
+              : "w-8 justify-center border border-[color:var(--border-subtle)] bg-white text-[color:var(--text-secondary)] hover:bg-[color:var(--surface-card-hover)]",
+            chatPending ? "opacity-60" : undefined,
+          )}
+          title="直接开始聊天"
+          aria-label={chatPending ? "正在打开聊天" : "直接开始聊天"}
+        >
+          <MessageCircleMore size={15} />
+          {desktop ? (chatPending ? "打开中" : "聊天") : null}
+        </button>
+      ) : null}
+      {!onStartChat && !desktop ? (
+        <ChevronRight
+          size={16}
+          className="shrink-0 text-[color:var(--text-dim)]"
         />
       ) : null}
-    </button>
+    </div>
   );
 }
 

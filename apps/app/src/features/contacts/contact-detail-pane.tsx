@@ -32,6 +32,7 @@ type ContactDetailPaneProps = {
   onOpenMoments?: () => void;
   onOpenProfile: () => void;
   showProfileEntry?: boolean;
+  onPreviewAvatar?: (input: { name: string; src?: string | null }) => void;
   onStartChat?: () => void;
   chatPending?: boolean;
   isPinned?: boolean;
@@ -65,6 +66,7 @@ export function ContactDetailPane({
   onOpenMoments,
   onOpenProfile,
   showProfileEntry = true,
+  onPreviewAvatar,
   onStartChat,
   chatPending = false,
   isPinned = false,
@@ -185,6 +187,15 @@ export function ContactDetailPane({
         displayName={displayName}
         subline={relationshipSummary}
         identifier={identifier}
+        onAvatarClick={
+          onPreviewAvatar
+            ? () =>
+                onPreviewAvatar({
+                  name: displayName,
+                  src: character.avatar,
+                })
+            : undefined
+        }
         action={
           isFriend && onStartChat ? (
             <Button

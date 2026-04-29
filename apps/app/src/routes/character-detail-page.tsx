@@ -31,6 +31,7 @@ import {
   cn,
 } from "@yinjie/ui";
 import { AvatarChip } from "../components/avatar-chip";
+import { AvatarPreviewDialog } from "../components/avatar-preview-dialog";
 import { EmptyState } from "../components/empty-state";
 import { InlineNoticeActionButton } from "../components/inline-notice-action-button";
 import { DigitalHumanEntryNotice } from "../features/chat/digital-human-entry-notice";
@@ -123,6 +124,7 @@ export function CharacterDetailPage() {
     actionLabel?: string;
     onAction?: () => void;
   } | null>(null);
+  const [avatarPreviewOpen, setAvatarPreviewOpen] = useState(false);
   const [mobileSheetAction, setMobileSheetAction] = useState<
     "call" | "block" | "delete" | null
   >(null);
@@ -1081,6 +1083,7 @@ export function CharacterDetailPage() {
               character={character}
               friendship={friendship}
               commonGroups={commonGroups}
+              onPreviewAvatar={() => setAvatarPreviewOpen(true)}
               onOpenGroup={(groupId) => {
                 void navigate({
                   to: buildDesktopChatThreadPath({
@@ -1127,6 +1130,13 @@ export function CharacterDetailPage() {
             />
           </div>
         </div>
+        <AvatarPreviewDialog
+          open={avatarPreviewOpen}
+          name={displayName}
+          src={character.avatar}
+          subtitle={isFriend ? friendInfoLabel : worldRoleLabel}
+          onClose={() => setAvatarPreviewOpen(false)}
+        />
       </AppPage>
     );
   }
@@ -1481,11 +1491,18 @@ export function CharacterDetailPage() {
                         )}
                   </div>
                 </div>
-                <AvatarChip
-                  name={character.name}
-                  src={character.avatar}
-                  size={isDesktopLayout ? "xl" : "wechat"}
-                />
+                <button
+                  type="button"
+                  onClick={() => setAvatarPreviewOpen(true)}
+                  className="shrink-0 rounded-xl transition-transform hover:scale-[1.03]"
+                  title="查看头像大图"
+                >
+                  <AvatarChip
+                    name={character.name}
+                    src={character.avatar}
+                    size={isDesktopLayout ? "xl" : "wechat"}
+                  />
+                </button>
               </div>
               <div className="border-t border-[color:var(--border-faint)] px-4 py-3">
                 <div
@@ -1919,6 +1936,13 @@ export function CharacterDetailPage() {
           }
         />
       ) : null}
+      <AvatarPreviewDialog
+        open={avatarPreviewOpen}
+        name={displayName}
+        src={character?.avatar}
+        subtitle={isFriend ? friendInfoLabel : worldRoleLabel}
+        onClose={() => setAvatarPreviewOpen(false)}
+      />
     </AppPage>
   );
 }

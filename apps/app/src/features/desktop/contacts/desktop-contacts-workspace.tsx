@@ -1,6 +1,8 @@
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import {
+  ChevronRight,
   LoaderCircle,
+  MessageCircleMore,
   Mic,
   Search,
   Square,
@@ -58,6 +60,7 @@ export type DesktopContactsWorkspaceProps = {
   worldCharacterItems: WorldCharacterDirectoryItem[];
   activeWorldCharacterId?: string | null;
   onSelectWorldCharacter: (characterId: string) => void;
+  onPreviewAvatar?: (input: { name: string; src?: string | null }) => void;
   detailContent: ReactNode;
 };
 
@@ -88,6 +91,7 @@ export function DesktopContactsWorkspace({
   worldCharacterItems,
   activeWorldCharacterId = null,
   onSelectWorldCharacter,
+  onPreviewAvatar,
   detailContent,
 }: DesktopContactsWorkspaceProps) {
   return (
@@ -198,8 +202,20 @@ export function DesktopContactsWorkspace({
                           index={index}
                           pendingCharacterId={pendingCharacterId}
                           active={activeFriendId === item.character.id}
+                          onPreviewAvatar={
+                            onPreviewAvatar
+                              ? () =>
+                                  onPreviewAvatar({
+                                    name: item.displayName,
+                                    src: item.character.avatar,
+                                  })
+                              : undefined
+                          }
                           onClick={() => onSelectFriend(item.character.id)}
                           onDoubleClick={() =>
+                            onOpenFriendChat(item.character.id)
+                          }
+                          onOpenFriendChat={() =>
                             onOpenFriendChat(item.character.id)
                           }
                         />
@@ -223,6 +239,15 @@ export function DesktopContactsWorkspace({
                       item={item}
                       index={index}
                       active={activeWorldCharacterId === item.character.id}
+                      onPreviewAvatar={
+                        onPreviewAvatar
+                          ? () =>
+                              onPreviewAvatar({
+                                name: item.character.name,
+                                src: item.character.avatar,
+                              })
+                          : undefined
+                      }
                       onClick={() => onSelectWorldCharacter(item.character.id)}
                     />
                   ))}
@@ -253,35 +278,52 @@ function DesktopFriendListRow({
   index,
   pendingCharacterId,
   active,
+  onPreviewAvatar,
   onClick,
   onDoubleClick,
+  onOpenFriendChat,
 }: {
   item: FriendDirectoryItem;
   index: number;
   pendingCharacterId?: string | null;
   active?: boolean;
+  onPreviewAvatar?: () => void;
   onClick: () => void;
   onDoubleClick?: () => void;
+  onOpenFriendChat: () => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      onDoubleClick={onDoubleClick}
+    <div
       className={cn(
-        "flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/80",
+        "group flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-white/80",
         index > 0 ? "border-t border-[rgba(0,0,0,0.04)]" : undefined,
         active
           ? "bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
           : undefined,
       )}
     >
-      <AvatarChip
-        name={item.character.name}
-        src={item.character.avatar}
-        size="wechat"
-      />
-      <div className="min-w-0 flex-1">
+      <button
+        type="button"
+        onClick={onPreviewAvatar}
+        disabled={!onPreviewAvatar}
+        className={cn(
+          "shrink-0 rounded-xl transition-transform",
+          onPreviewAvatar ? "cursor-zoom-in hover:scale-[1.03]" : undefined,
+        )}
+        title={onPreviewAvatar ? "查看头像大图" : undefined}
+      >
+        <AvatarChip
+          name={item.character.name}
+          src={item.character.avatar}
+          size="wechat"
+        />
+      </button>
+      <button
+        type="button"
+        onClick={onClick}
+        onDoubleClick={onDoubleClick}
+        className="min-w-0 flex-1 text-left"
+      >
         <div className="truncate text-[14px] text-[color:var(--text-primary)]">
           {item.displayName}
         </div>
@@ -294,8 +336,17 @@ function DesktopFriendListRow({
                 item.character.relationship ||
                 "保持联系"}
         </div>
-      </div>
-    </button>
+      </button>
+      <button
+        type="button"
+        onClick={onOpenFriendChat}
+        className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-[rgba(7,193,96,0.18)] bg-[rgba(7,193,96,0.08)] px-3 text-[11px] font-medium text-[#0a9b4d] transition hover:bg-[rgba(7,193,96,0.14)]"
+        title="直接开始聊天"
+      >
+        <MessageCircleMore size={14} />
+        聊天
+      </button>
+    </div>
   );
 }
 
@@ -303,31 +354,46 @@ function DesktopWorldCharacterRow({
   item,
   index,
   active,
+  onPreviewAvatar,
   onClick,
 }: {
   item: WorldCharacterDirectoryItem;
   index: number;
   active?: boolean;
+  onPreviewAvatar?: () => void;
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
+    <div
       className={cn(
-        "flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/80",
+        "group flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-white/80",
         index > 0 ? "border-t border-[rgba(0,0,0,0.04)]" : undefined,
         active
           ? "bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
           : undefined,
       )}
     >
-      <AvatarChip
-        name={item.character.name}
-        src={item.character.avatar}
-        size="wechat"
-      />
-      <div className="min-w-0 flex-1">
+      <button
+        type="button"
+        onClick={onPreviewAvatar}
+        disabled={!onPreviewAvatar}
+        className={cn(
+          "shrink-0 rounded-xl transition-transform",
+          onPreviewAvatar ? "cursor-zoom-in hover:scale-[1.03]" : undefined,
+        )}
+        title={onPreviewAvatar ? "查看头像大图" : undefined}
+      >
+        <AvatarChip
+          name={item.character.name}
+          src={item.character.avatar}
+          size="wechat"
+        />
+      </button>
+      <button
+        type="button"
+        onClick={onClick}
+        className="min-w-0 flex-1 text-left"
+      >
         <div className="truncate text-[14px] text-[color:var(--text-primary)]">
           {item.character.name}
         </div>
@@ -336,8 +402,12 @@ function DesktopWorldCharacterRow({
             item.character.currentStatus?.trim() ||
             "查看角色资料"}
         </div>
-      </div>
-    </button>
+      </button>
+      <ChevronRight
+        size={16}
+        className="shrink-0 text-[color:var(--text-dim)]"
+      />
+    </div>
   );
 }
 

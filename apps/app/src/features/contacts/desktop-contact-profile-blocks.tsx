@@ -54,6 +54,7 @@ export function DesktopContactProfileHeader({
   identifier,
   action,
   compact = false,
+  onAvatarClick,
 }: {
   avatar?: string | null;
   name: string;
@@ -62,6 +63,7 @@ export function DesktopContactProfileHeader({
   identifier?: string;
   action?: ReactNode;
   compact?: boolean;
+  onAvatarClick?: () => void;
 }) {
   return (
     <div
@@ -82,11 +84,24 @@ export function DesktopContactProfileHeader({
             compact ? "gap-3" : "gap-4",
           )}
         >
-          <AvatarChip
-            name={name}
-            src={avatar}
-            size={compact ? "wechat" : "xl"}
-          />
+          <button
+            type="button"
+            onClick={onAvatarClick}
+            disabled={!onAvatarClick}
+            className={cn(
+              "rounded-full transition-transform",
+              onAvatarClick
+                ? "cursor-zoom-in hover:scale-[1.02]"
+                : "cursor-default",
+            )}
+            title={onAvatarClick ? "查看头像大图" : undefined}
+          >
+            <AvatarChip
+              name={name}
+              src={avatar}
+              size={compact ? "wechat" : "xl"}
+            />
+          </button>
           <div className="min-w-0">
             <h2
               className={cn(
