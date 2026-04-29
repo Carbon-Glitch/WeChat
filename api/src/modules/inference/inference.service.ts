@@ -35,8 +35,15 @@ const DEFAULT_KIMI_MODEL = 'kimi-k2.6';
 const KIMI_SCENE_ROUTE_PREFIXES = [
   'chat_reply',
   'group_reply',
+  'chat_turn_readiness',
+  'chat_turn_semantics',
+  'group_turn_semantics',
+  'proactive_message',
+  'social_greeting_generate',
   'quick_character_generate',
   'character_factory',
+  'shake_discovery_plan',
+  'shake_discovery_generate',
 ] as const;
 const MAX_INLINE_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_INLINE_FILE_BYTES = 2 * 1024 * 1024;
