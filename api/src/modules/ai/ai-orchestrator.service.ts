@@ -256,9 +256,12 @@ export class AiOrchestratorService {
   private async resolveRuntimeProvider(options?: {
     override?: AiKeyOverride;
     characterId?: string | null;
+    usageContext?: AiUsageContext;
+    scene?: string | null;
   }): Promise<ResolvedProviderConfig> {
     const provider = await this.inferenceService.resolveRuntimeProviderConfig({
       characterId: options?.characterId,
+      scene: options?.usageContext?.scene ?? options?.scene,
     });
 
     return {
@@ -307,6 +310,32 @@ export class AiOrchestratorService {
       endpoint: provider.endpoint,
       apiKey: provider.apiKey,
     });
+  }
+
+  private isKimiProvider(
+    provider: Pick<ResolvedProviderConfig, 'endpoint' | 'model'>,
+  ) {
+    return (
+      /moonshot|kimi/i.test(provider.endpoint) ||
+      /(^|[-_/])kimi[-_/]|kimi-/i.test(provider.model)
+    );
+  }
+
+  private withProviderChatOptions<
+    T extends OpenAI.Chat.ChatCompletionCreateParamsNonStreaming,
+  >(provider: ResolvedProviderConfig, params: T): T {
+    if (!this.isKimiProvider(provider)) {
+      return params;
+    }
+
+    const normalized = { ...params } as Record<string, unknown>;
+    delete normalized.temperature;
+    delete normalized.top_p;
+    delete normalized.presence_penalty;
+    delete normalized.frequency_penalty;
+    delete normalized.n;
+    normalized.thinking = { type: 'disabled' };
+    return normalized as T;
   }
 
   private async resolveProviderCapabilityProfile(
@@ -909,6 +938,7 @@ export class AiOrchestratorService {
   private async resolveFallbackProviders(options: {
     currentProvider: ResolvedProviderConfig;
     characterId?: string | null;
+    usageContext?: AiUsageContext;
     capability: ProviderFallbackCapability;
     includeSameRouteInstanceProvider?: boolean;
   }): Promise<ProviderFallbackCandidate[]> {
@@ -949,6 +979,7 @@ export class AiOrchestratorService {
       pushCandidate(
         await this.resolveRuntimeProvider({
           characterId: options.characterId,
+          usageContext: options.usageContext,
         }),
         'instance_default',
         'character_instance_route',
@@ -958,6 +989,7 @@ export class AiOrchestratorService {
     const runtimeProviders =
       await this.inferenceService.listEnabledRuntimeProviderConfigs({
         characterId: options.characterId,
+        scene: options.usageContext?.scene,
       });
     runtimeProviders.forEach((provider, index) => {
       pushCandidate(
@@ -1208,10 +1240,12 @@ export class AiOrchestratorService {
     const characterId = options.characterId ?? options.usageContext.characterId;
     const primaryProvider = await this.resolveRuntimeProvider({
       characterId,
+      usageContext: options.usageContext,
     });
     const fallbackProviders = await this.resolveFallbackProviders({
       currentProvider: primaryProvider,
       characterId,
+      usageContext: options.usageContext,
       capability: 'text',
     });
     const attempts = [
@@ -1420,37 +1454,62 @@ export class AiOrchestratorService {
       );
       if (!isGroupChat && !hasAudioInput) {
         try {
-          const completion = await client.chat.completions.parse({
+          const structuredMessages: OpenAI.Chat.ChatCompletionMessageParam[] = [
+            {
+              role: 'system',
+              content: `${effectiveSystemPrompt}\n\n<structured_reply_contract>\n你必须返回符合 schema 的结构化结果：behavior、messages、stateDelta、stateRationale、deliveryCue、imageIntent。\n- messages 是真正发给用户的聊天内容，不要写解释、JSON、标题或旁白。\n- 不要把自己当客服或问答机器人；这是一段真实聊天，不必每次都正面回答问题。\n- 如果这轮更像闲聊、试探、情绪接球、想吊一下对方、故意冷一点、只想分享半句，就按社交反应来，不要强行完整作答。\n- 如果 behavior=IGNORE，messages 必须为空；否则至少 1 条。\n- BURST 才拆成 2-4 条，普通回复不要硬拆。\n- stateDelta 是内部状态变化，通常只有 2-3 项非 0。\n- deliveryCue.socialIntent 只表达这一轮是在接话、分享、安抚、拖延、撤退还是宣泄。\n- deliveryCue.affectTone 用最贴近的情绪色彩；deliveryCue.visualShareIntent 表示顺手发表情/发图冲动，范围 0 到 1。\n- 只有当你真的想发一张图片附件时才填写 imageIntent；不要在 messages 里写“（发了一张……）”这种假动作描述。\n- 当没有必要提供信息性答案时，优先选择更像真人的社交行为，而不是解释型回答。\n</structured_reply_contract>`,
+            },
+            ...historyMessages,
+            currentMessage,
+          ];
+          const structuredBaseParams = {
             model: provider.model,
-            messages: [
-              {
-                role: 'system',
-                content: `${effectiveSystemPrompt}\n\n<structured_reply_contract>\n你必须返回符合 schema 的结构化结果：behavior、messages、stateDelta、stateRationale、deliveryCue、imageIntent。\n- messages 是真正发给用户的聊天内容，不要写解释、JSON、标题或旁白。\n- 不要把自己当客服或问答机器人；这是一段真实聊天，不必每次都正面回答问题。\n- 如果这轮更像闲聊、试探、情绪接球、想吊一下对方、故意冷一点、只想分享半句，就按社交反应来，不要强行完整作答。\n- 如果 behavior=IGNORE，messages 必须为空；否则至少 1 条。\n- BURST 才拆成 2-4 条，普通回复不要硬拆。\n- stateDelta 是内部状态变化，通常只有 2-3 项非 0。\n- deliveryCue.socialIntent 只表达这一轮是在接话、分享、安抚、拖延、撤退还是宣泄。\n- deliveryCue.affectTone 用最贴近的情绪色彩；deliveryCue.visualShareIntent 表示顺手发表情/发图冲动，范围 0 到 1。\n- 只有当你真的想发一张图片附件时才填写 imageIntent；不要在 messages 里写“（发了一张……）”这种假动作描述。\n- 当没有必要提供信息性答案时，优先选择更像真人的社交行为，而不是解释型回答。\n</structured_reply_contract>`,
-              },
-              ...historyMessages,
-              currentMessage,
-            ],
+            messages: structuredMessages,
             max_tokens: 650,
             temperature: request.temperature ?? 0.85,
-            response_format: zodResponseFormat(
-              StructuredReplyPlanSchema,
-              'npc_reply_plan',
-            ),
-          });
-          const rawPlan = completion.choices[0]?.message.parsed;
-          if (!rawPlan) {
+          };
+          const rawPlan = this.isKimiProvider(provider)
+            ? normalizeStructuredReplyPlan(
+                StructuredReplyPlanSchema.parse(
+                  JSON.parse(
+                    (
+                      await client.chat.completions.create(
+                        this.withProviderChatOptions(provider, {
+                          ...structuredBaseParams,
+                          response_format: { type: 'json_object' as const },
+                        }),
+                      )
+                    ).choices[0]?.message?.content ?? '{}',
+                  ),
+                ),
+              )
+            : null;
+          const completion = rawPlan
+            ? null
+            : await client.chat.completions.parse({
+                model: provider.model,
+                messages: structuredMessages,
+                max_tokens: 650,
+                temperature: request.temperature ?? 0.85,
+                response_format: zodResponseFormat(
+                  StructuredReplyPlanSchema,
+                  'npc_reply_plan',
+                ),
+              });
+          const planPayload = rawPlan ?? completion?.choices[0]?.message.parsed;
+          if (!planPayload) {
             throw new Error('Structured reply parse returned empty payload');
           }
-          const plan = normalizeStructuredReplyPlan(rawPlan);
+          const plan = normalizeStructuredReplyPlan(planPayload);
           const text =
             structuredPlanToReplyText(plan) ||
             (plan.behavior === 'IGNORE' ? '' : emptyTextFallback || '收到。');
-          const usage = this.normalizeUsageMetrics(completion.usage);
+          const usage = this.normalizeUsageMetrics(completion?.usage);
           return {
             text,
             tokensUsed: usage.totalTokens ?? 0,
             usage,
-            model: completion.model ?? provider.model,
+            model: completion?.model ?? provider.model,
             structuredPlan: plan,
           };
         } catch (error) {
@@ -1459,16 +1518,18 @@ export class AiOrchestratorService {
           );
         }
       }
-      const response = await client.chat.completions.create({
-        model: provider.model,
-        messages: [
-          { role: 'system', content: effectiveSystemPrompt },
-          ...historyMessages,
-          currentMessage,
-        ],
-        max_tokens: 500,
-        temperature: request.temperature ?? 0.85,
-      });
+      const response = await client.chat.completions.create(
+        this.withProviderChatOptions(provider, {
+          model: provider.model,
+          messages: [
+            { role: 'system' as const, content: effectiveSystemPrompt },
+            ...historyMessages,
+            currentMessage,
+          ],
+          max_tokens: 500,
+          temperature: request.temperature ?? 0.85,
+        }),
+      );
 
       const rawText = response.choices[0]?.message?.content ?? '';
       const text = sanitizeAiText(rawText) || emptyTextFallback || '（无回复）';
@@ -1630,6 +1691,7 @@ export class AiOrchestratorService {
     const provider = await this.resolveRuntimeProvider({
       override: input.aiKeyOverride,
       characterId: input.profile.characterId,
+      usageContext: input.usageContext,
     });
     if (provider.apiStyle !== 'openai-responses') {
       return undefined;
@@ -2042,6 +2104,7 @@ export class AiOrchestratorService {
     const provider = await this.resolveRuntimeProvider({
       override: aiKeyOverride,
       characterId: profile.characterId,
+      usageContext: options.usageContext,
     });
     const systemPrompt = await this.buildSystemPrompt(
       profile,
@@ -2261,6 +2324,7 @@ export class AiOrchestratorService {
     const runtimeProvider = await this.resolveRuntimeProvider({
       override: aiKeyOverride,
       characterId: profile.characterId,
+      usageContext,
     });
     const ownerKeyApplied = runtimeProvider.appliedOwnerKeyOverride === true;
     if (!runtimeProvider.apiKey) {
@@ -2408,6 +2472,7 @@ export class AiOrchestratorService {
       const fallbackCandidates = await this.resolveFallbackProviders({
         currentProvider: failedProvider,
         characterId: profile.characterId,
+        usageContext,
         capability: 'text',
         includeSameRouteInstanceProvider: ownerKeyApplied,
       });
@@ -2640,13 +2705,15 @@ export class AiOrchestratorService {
       characterId: resolvedUsageContext.characterId,
       label: 'personality extraction',
       request: (client, provider) =>
-        client.chat.completions.create({
-          model: provider.model,
-          messages: [{ role: 'user', content: prompt }],
-          max_tokens: 600,
-          temperature: 0.3,
-          response_format: { type: 'json_object' },
-        }),
+        client.chat.completions.create(
+          this.withProviderChatOptions(provider, {
+            model: provider.model,
+            messages: [{ role: 'user' as const, content: prompt }],
+            max_tokens: 600,
+            temperature: 0.3,
+            response_format: { type: 'json_object' as const },
+          }),
+        ),
     });
 
     const raw = response.choices[0]?.message?.content ?? '{}';
@@ -2735,13 +2802,13 @@ export class AiOrchestratorService {
       label: 'quick character generation',
       request: (client, provider) =>
         client.chat.completions.create(
-          {
+          this.withProviderChatOptions(provider, {
             model: provider.model,
             messages: requestMessages,
             max_tokens: maxTokens,
             temperature,
-            response_format: { type: 'json_object' },
-          },
+            response_format: { type: 'json_object' as const },
+          }),
           typeof options?.timeoutMs === 'number' && options.timeoutMs > 0
             ? {
                 timeout: Math.min(options.timeoutMs, 120_000),
@@ -2773,13 +2840,15 @@ export class AiOrchestratorService {
         characterId: options.usageContext.characterId,
         label: 'json generation',
         request: (client, provider) =>
-          client.chat.completions.create({
-            model: provider.model,
-            messages: [{ role: 'user', content: options.prompt }],
-            max_tokens: options.maxTokens ?? 1200,
-            temperature: options.temperature ?? 0.3,
-            response_format: { type: 'json_object' },
-          }),
+          client.chat.completions.create(
+            this.withProviderChatOptions(provider, {
+              model: provider.model,
+              messages: [{ role: 'user' as const, content: options.prompt }],
+              max_tokens: options.maxTokens ?? 1200,
+              temperature: options.temperature ?? 0.3,
+              response_format: { type: 'json_object' as const },
+            }),
+          ),
       });
 
       const raw = response.choices[0]?.message?.content ?? '{}';
@@ -2808,12 +2877,14 @@ export class AiOrchestratorService {
         characterId: options.usageContext.characterId,
         label: 'plain text generation',
         request: (client, provider) =>
-          client.chat.completions.create({
-            model: provider.model,
-            messages: [{ role: 'user', content: options.prompt }],
-            max_tokens: options.maxTokens ?? 800,
-            temperature: options.temperature ?? 0.4,
-          }),
+          client.chat.completions.create(
+            this.withProviderChatOptions(provider, {
+              model: provider.model,
+              messages: [{ role: 'user' as const, content: options.prompt }],
+              max_tokens: options.maxTokens ?? 800,
+              temperature: options.temperature ?? 0.4,
+            }),
+          ),
       });
 
       return sanitizeAiText(response.choices[0]?.message?.content ?? '');

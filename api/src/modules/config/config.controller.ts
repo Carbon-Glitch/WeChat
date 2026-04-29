@@ -34,6 +34,8 @@ const AVAILABLE_MODELS = [
   'grok-4.1',
   'grok-4.1-fast',
   'hunyuan-t1',
+  'kimi-k2.6',
+  'kimi-k2.5',
   'kimi-k2',
   'kimi-latest',
   'llama-3.2-1b-instruct',

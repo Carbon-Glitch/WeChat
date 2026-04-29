@@ -29,6 +29,15 @@ const DEFAULT_TRANSCRIPTION_MODEL = 'gpt-4o-mini-transcribe';
 const DEFAULT_TTS_MODEL = 'gpt-4o-mini-tts';
 const DEFAULT_TTS_VOICE = 'alloy';
 const DEFAULT_PROVIDER_ID = 'provider_default';
+const KIMI_PROVIDER_ID = 'provider_kimi_k2_6';
+const DEFAULT_KIMI_ENDPOINT = 'https://api.moonshot.cn/v1';
+const DEFAULT_KIMI_MODEL = 'kimi-k2.6';
+const KIMI_SCENE_ROUTE_PREFIXES = [
+  'chat_reply',
+  'group_reply',
+  'quick_character_generate',
+  'character_factory',
+] as const;
 const MAX_INLINE_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_INLINE_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_TRANSCRIPTION_BYTES = 10 * 1024 * 1024;
@@ -311,6 +320,7 @@ export class InferenceService implements OnModuleInit {
   async onModuleInit() {
     await this.seedModelCatalog();
     await this.ensureDefaultProviderAccount();
+    await this.ensureKimiSceneProviderAccount();
     try {
       const result = await this.installModelPersonas();
       const changedCount = result.installedCount + result.updatedCount;
@@ -451,7 +461,7 @@ export class InferenceService implements OnModuleInit {
   private inferVisionSupport(modelId: string) {
     return (
       isLikelyGrokVisionModel(modelId) ||
-      /(vision|gpt-4o|gpt-4\.1|gpt-5|gemini|claude|vl|multimodal)/i.test(
+      /(vision|gpt-4o|gpt-4\.1|gpt-5|gemini|claude|kimi|k2\.6|k2\.5|vl|multimodal)/i.test(
         modelId,
       )
     );
@@ -831,6 +841,93 @@ export class InferenceService implements OnModuleInit {
     );
     await this.syncLegacyConfigFromDefaultAccount(created);
     return created;
+  }
+
+  private getKimiApiKeyFromEnvironment() {
+    return (
+      this.config.get<string>('KIMI_API_KEY')?.trim() ||
+      this.config.get<string>('MOONSHOT_API_KEY')?.trim() ||
+      ''
+    );
+  }
+
+  private getKimiEndpointFromEnvironment() {
+    return (
+      this.config.get<string>('KIMI_BASE_URL')?.trim() ||
+      this.config.get<string>('MOONSHOT_BASE_URL')?.trim() ||
+      DEFAULT_KIMI_ENDPOINT
+    );
+  }
+
+  private getKimiModelFromEnvironment() {
+    return (
+      this.config.get<string>('KIMI_CHAT_MODEL')?.trim() ||
+      this.config.get<string>('MOONSHOT_MODEL')?.trim() ||
+      DEFAULT_KIMI_MODEL
+    );
+  }
+
+  private async ensureKimiSceneProviderAccount() {
+    const apiKey = this.getKimiApiKeyFromEnvironment();
+    if (!apiKey) {
+      return null;
+    }
+
+    const existing = await this.providerRepo.findOneBy({
+      id: KIMI_PROVIDER_ID,
+    });
+    const endpoint = normalizeProviderEndpoint(
+      this.getKimiEndpointFromEnvironment(),
+    );
+    const defaultModelId = this.getKimiModelFromEnvironment();
+    const account = this.providerRepo.create({
+      ...existing,
+      id: KIMI_PROVIDER_ID,
+      name: existing?.name?.trim() || 'Kimi 中文聊天/NPC 生成',
+      providerKind: this.normalizeProviderKind(),
+      endpoint,
+      defaultModelId,
+      apiKeyEncrypted: this.encodeSecret(apiKey),
+      mode: 'cloud',
+      apiStyle: 'openai-chat-completions',
+      isDefault: existing?.isDefault ?? false,
+      isEnabled: true,
+      notes:
+        existing?.notes?.trim() ||
+        '自动注册：优先承接中文网聊回复与 NPC 生成；生图、embedding、TTS 仍走各自专用 Provider。',
+    });
+
+    return this.providerRepo.save(account);
+  }
+
+  private shouldPreferKimiForScene(scene?: string | null) {
+    const normalized = scene?.trim().toLowerCase();
+    if (!normalized) {
+      return false;
+    }
+
+    return KIMI_SCENE_ROUTE_PREFIXES.some(
+      (prefix) => normalized === prefix || normalized.startsWith(`${prefix}_`),
+    );
+  }
+
+  private async findKimiSceneRoute(scene?: string | null) {
+    if (!this.shouldPreferKimiForScene(scene)) {
+      return null;
+    }
+
+    const account =
+      (await this.providerRepo.findOneBy({ id: KIMI_PROVIDER_ID })) ??
+      (await this.ensureKimiSceneProviderAccount());
+    if (!account?.isEnabled || !this.decodeSecret(account.apiKeyEncrypted)) {
+      return null;
+    }
+
+    return {
+      account,
+      modelId: account.defaultModelId || DEFAULT_KIMI_MODEL,
+      allowOwnerKeyOverride: false,
+    };
   }
 
   async listProviderAccounts() {
@@ -2038,8 +2135,14 @@ export class InferenceService implements OnModuleInit {
   private async findCharacterRoute(
     characterId: string | null | undefined,
     defaultAccount: InferenceProviderAccountEntity,
+    scene?: string | null,
   ) {
     if (!characterId) {
+      const sceneRoute = await this.findKimiSceneRoute(scene);
+      if (sceneRoute) {
+        return sceneRoute;
+      }
+
       return {
         account: defaultAccount,
         modelId: defaultAccount.defaultModelId,
@@ -2058,6 +2161,11 @@ export class InferenceService implements OnModuleInit {
       ],
     });
     if (!character) {
+      const sceneRoute = await this.findKimiSceneRoute(scene);
+      if (sceneRoute) {
+        return sceneRoute;
+      }
+
       return {
         account: defaultAccount,
         modelId: defaultAccount.defaultModelId,
@@ -2067,6 +2175,11 @@ export class InferenceService implements OnModuleInit {
 
     const allowOwnerKeyOverride = character.allowOwnerKeyOverride !== false;
     if (character.modelRoutingMode !== 'character_override') {
+      const sceneRoute = await this.findKimiSceneRoute(scene);
+      if (sceneRoute) {
+        return sceneRoute;
+      }
+
       return {
         account: defaultAccount,
         modelId: defaultAccount.defaultModelId,
@@ -2141,11 +2254,13 @@ export class InferenceService implements OnModuleInit {
 
   async resolveRuntimeProviderConfig(options?: {
     characterId?: string | null;
+    scene?: string | null;
   }) {
     const defaultAccount = await this.getDefaultProviderAccountEntity();
     const route = await this.findCharacterRoute(
       options?.characterId,
       defaultAccount,
+      options?.scene,
     );
     return this.toResolvedProviderConfig({
       account: route.account,
@@ -2156,11 +2271,13 @@ export class InferenceService implements OnModuleInit {
 
   async listEnabledRuntimeProviderConfigs(options?: {
     characterId?: string | null;
+    scene?: string | null;
   }) {
     const defaultAccount = await this.getDefaultProviderAccountEntity();
     const route = await this.findCharacterRoute(
       options?.characterId,
       defaultAccount,
+      options?.scene,
     );
     const accounts = (await this.getAllProviderAccountEntities()).filter(
       (account) => account.isEnabled,

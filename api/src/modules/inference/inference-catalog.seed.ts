@@ -318,6 +318,35 @@ const MODEL_SEED_ENTRIES: SeedEntry[] = [
     description: '智谱轻量模型，适合作为高频互动角色。',
   },
   {
+    id: 'kimi-k2.6',
+    label: 'Kimi K2.6',
+    vendor: '月之暗面',
+    providerFamily: 'kimi',
+    region: 'domestic',
+    status: 'active',
+    supportsVision: true,
+    supportsReasoning: true,
+    defaultAvatar: '🌕',
+    rolePromptHint:
+      '中文网聊、长上下文和多步工具调用能力强，适合作为真实社交主力模型。',
+    description:
+      'Kimi K2.6 多模态 Agent 模型，适合作为中文聊天、NPC 生成和长线关系推进主力模型。',
+  },
+  {
+    id: 'kimi-k2.5',
+    label: 'Kimi K2.5',
+    vendor: '月之暗面',
+    providerFamily: 'kimi',
+    region: 'domestic',
+    status: 'active',
+    supportsVision: true,
+    supportsReasoning: true,
+    defaultAvatar: '🌔',
+    rolePromptHint:
+      '中文表达自然、视觉理解和 Agent 能力较强，适合作为聊天与角色生成模型。',
+    description: 'Kimi K2.5 多模态模型，适合作为中文网聊和角色生成备选主力。',
+  },
+  {
     id: 'kimi-k2',
     label: 'Kimi K2',
     vendor: '月之暗面',
