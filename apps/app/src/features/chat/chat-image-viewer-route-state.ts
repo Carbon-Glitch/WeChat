@@ -279,9 +279,7 @@ function parseStoredSessions(raw: string | null | undefined) {
     });
 
     if (freshSessions.length !== sessions.length) {
-      writeLocalSessionStore(freshSessions, {
-        syncNative: false,
-      });
+      writeLocalSessionStore(freshSessions);
     }
 
     return freshSessions;

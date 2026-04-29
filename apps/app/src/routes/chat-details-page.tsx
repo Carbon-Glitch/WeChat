@@ -341,6 +341,7 @@ function MobileChatDetailsPage({ conversationId }: { conversationId: string }) {
     targetCharacter?.name,
     targetCharacter?.relationship,
     targetCharacterId,
+    t,
   ]);
 
   const handleOpenCharacterProfile = () => {

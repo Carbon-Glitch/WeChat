@@ -2303,7 +2303,7 @@ export function ChatComposer({
         onAction:
           savedPath
             ? () => {
-                void revealSavedFile(savedPath).then((revealed) => {
+                void revealSavedFile().then((revealed) => {
                   setDesktopScreenshotNotice({
                     message: revealed
                       ? mode === "cropped"

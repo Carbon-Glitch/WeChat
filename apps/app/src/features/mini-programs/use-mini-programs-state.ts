@@ -92,9 +92,7 @@ export function useMiniProgramsState() {
 
   useEffect(() => {
     if (!stateReady && isDesktopRuntimeAvailable()) {
-      writeMiniProgramsState(state, {
-        syncNative: false,
-      });
+      writeMiniProgramsState(state);
       return;
     }
 

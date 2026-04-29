@@ -1476,10 +1476,7 @@ async function focusReturnTargetWindow(targetPath: string) {
 
   const resolvedTarget = resolveDesktopWindowReturnTarget(targetPath);
   if (resolvedTarget.standaloneWindowLabel) {
-    const focusedStandalone = await focusStandaloneDesktopWindow(
-      resolvedTarget.standaloneWindowLabel,
-      targetPath,
-    );
+    const focusedStandalone = await focusStandaloneDesktopWindow();
     if (focusedStandalone) {
       void closeCurrentDesktopWindow();
       return;
@@ -1488,7 +1485,7 @@ async function focusReturnTargetWindow(targetPath: string) {
 
   const nextMainWindowPath = resolvedTarget.mainWindowPath || targetPath;
 
-  void focusMainDesktopWindow(nextMainWindowPath).then((focused) => {
+  void focusMainDesktopWindow().then((focused) => {
     if (focused) {
       void closeCurrentDesktopWindow();
       return;

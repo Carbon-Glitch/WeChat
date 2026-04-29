@@ -97,7 +97,7 @@ function closeStandaloneWindow(targetPath: string) {
     }
 
     closeCurrentWindow(() => {
-      void focusMainDesktopWindow(targetPath).then((focused) => {
+      void focusMainDesktopWindow().then((focused) => {
         if (focused) {
           void closeCurrentDesktopWindow();
           return;

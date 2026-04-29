@@ -110,7 +110,6 @@ import { isNativeMobileShareSurface } from "../runtime/mobile-share-surface";
 import { openRemoteFile } from "../runtime/open-remote-file";
 import { saveRemoteFile } from "../runtime/save-remote-file";
 import { revealSavedFile } from "../runtime/reveal-saved-file";
-import { getCurrentWindowTargetPath } from "../runtime/desktop-windowing";
 import { useAppRuntimeConfig } from "../runtime/runtime-config-store";
 import { useWorldOwnerStore } from "../store/world-owner-store";
 import { buildChatUnreadMarkerDomId } from "../features/chat/chat-unread-marker";
@@ -256,10 +255,6 @@ async function buildDesktopAddFriendRouteHashOnDemand(input: {
     "../features/contacts/add-friend-route-state"
   );
   return buildDesktopAddFriendRouteHash(input);
-}
-
-async function buildDesktopNoteWindowRouteHashOnDemand() {
-  return "";
 }
 
 function SelectionModeActionButton({
@@ -1740,29 +1735,6 @@ export function ChatMessageList({
     }
 
     if (attachment.kind === "note_card") {
-      if (variant === "desktop") {
-        void buildDesktopNoteWindowRouteHashOnDemand({
-          noteId: attachment.noteId,
-          returnTo:
-            typeof window !== "undefined"
-              ? getCurrentWindowTargetPath()
-              : "/tabs/favorites",
-        })
-          .then((desktopHash) => {
-            void navigate({
-              to: "/tabs/favorites",
-              hash: desktopHash,
-            });
-          })
-          .catch(() => {
-            setActionNotice({
-              message: "打开笔记失败，请稍后重试。",
-              tone: "danger",
-            });
-          });
-        return;
-      }
-
       setNoteViewerMessageId(message.id);
       return;
     }
@@ -1832,7 +1804,7 @@ export function ChatMessageList({
               }
             : savedPath
               ? () => {
-                  void revealSavedFile(savedPath).then((revealed) => {
+                  void revealSavedFile().then((revealed) => {
                     setActionNotice({
                       message: revealed
                         ? "已打开所在位置。"

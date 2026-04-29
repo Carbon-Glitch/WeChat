@@ -278,10 +278,7 @@ function resolveDesktopWorkspaceNavigationTarget(
   }
 
   if (target.to === "/favorites" || target.to === "/tabs/favorites") {
-    return {
-      to: "/tabs/favorites",
-      hash: target.hash,
-    } satisfies SearchNavigationTarget;
+    return null;
   }
 
   if (target.to === "/profile/settings") {

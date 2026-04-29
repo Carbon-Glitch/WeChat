@@ -207,7 +207,7 @@ export function DesktopOfficialArticleWindowPage() {
       }) ?? ""
     }`;
 
-    void focusMainDesktopWindow(targetPath).then((focused) => {
+    void focusMainDesktopWindow().then((focused) => {
       if (!focused && typeof window !== "undefined") {
         window.location.assign(targetPath);
       }
@@ -259,7 +259,7 @@ export function DesktopOfficialArticleWindowPage() {
             <Button
               type="button"
               onClick={() => {
-                void focusMainDesktopWindow("/tabs/chat");
+                void focusMainDesktopWindow();
               }}
               className="h-9 rounded-full bg-[color:var(--brand-primary)] px-4 text-white hover:opacity-95"
             >
@@ -456,10 +456,7 @@ async function focusReturnTargetWindow(targetPath: string) {
 
   const resolvedTarget = resolveDesktopWindowReturnTarget(targetPath);
   if (resolvedTarget.standaloneWindowLabel) {
-    const focusedStandalone = await focusStandaloneDesktopWindow(
-      resolvedTarget.standaloneWindowLabel,
-      targetPath,
-    );
+    const focusedStandalone = await focusStandaloneDesktopWindow();
     if (focusedStandalone) {
       void closeCurrentDesktopWindow();
       return;
@@ -468,7 +465,7 @@ async function focusReturnTargetWindow(targetPath: string) {
 
   const nextMainWindowPath = resolvedTarget.mainWindowPath || targetPath;
 
-  void focusMainDesktopWindow(nextMainWindowPath).then((focused) => {
+  void focusMainDesktopWindow().then((focused) => {
     if (focused) {
       void closeCurrentDesktopWindow();
       return;

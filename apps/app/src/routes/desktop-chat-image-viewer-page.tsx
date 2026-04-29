@@ -161,13 +161,10 @@ export function DesktopChatImageViewerPage() {
 
     let cancelled = false;
 
-    void hydrateDesktopChatImageViewerSessionsFromNative().then(() => {
-      if (cancelled) {
-        return;
-      }
-
+    hydrateDesktopChatImageViewerSessionsFromNative();
+    if (!cancelled) {
       setSessionItems(readDesktopChatImageViewerSession(sessionId));
-    });
+    }
 
     return () => {
       cancelled = true;
@@ -205,7 +202,7 @@ export function DesktopChatImageViewerPage() {
         onAction:
           savedPath
             ? () => {
-                void revealSavedFile(savedPath).then((revealed) => {
+                void revealSavedFile().then((revealed) => {
                   setSaveNotice({
                     message: revealed
                       ? "已打开所在位置。"
@@ -668,10 +665,7 @@ async function focusReturnTargetWindow(targetPath: string) {
 
   const resolvedTarget = resolveDesktopWindowReturnTarget(targetPath);
   if (resolvedTarget.standaloneWindowLabel) {
-    const focusedStandalone = await focusStandaloneDesktopWindow(
-      resolvedTarget.standaloneWindowLabel,
-      targetPath,
-    );
+    const focusedStandalone = await focusStandaloneDesktopWindow();
     if (focusedStandalone) {
       void closeCurrentDesktopWindow();
       return;
@@ -680,7 +674,7 @@ async function focusReturnTargetWindow(targetPath: string) {
 
   const nextMainWindowPath = resolvedTarget.mainWindowPath || targetPath;
 
-  void focusMainDesktopWindow(nextMainWindowPath).then((focused) => {
+  void focusMainDesktopWindow().then((focused) => {
     if (focused) {
       void closeCurrentDesktopWindow();
       return;

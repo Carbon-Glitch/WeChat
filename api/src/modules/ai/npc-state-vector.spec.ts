@@ -1,6 +1,10 @@
 import {
   applyNpcStateDelta,
+  buildStructuredReplyHistoryText,
+  buildStructuredReplyTimingText,
   buildNpcStatePromptSection,
+  extractStructuredReplyBeats,
+  hasStructuredReplyNonTextBeats,
   normalizeNpcStateVector,
   normalizeStructuredReplyPlan,
   structuredPlanToReplyText,
@@ -83,6 +87,37 @@ describe('npc state vector helpers', () => {
       '第一句||SPLIT||第二句||SPLIT||第三句',
     );
     expect(burst.deliveryCue.socialIntent).toBe('share');
+  });
+
+  it('normalizes beats and derives text/image metadata from them', () => {
+    const plan = normalizeStructuredReplyPlan({
+      behavior: 'BURST',
+      messages: ['旧字段会被 beats 覆盖'],
+      beats: [
+        { kind: 'text', text: '先等下' },
+        { kind: 'sticker', mood: 'playful', label: '坏笑' },
+        {
+          kind: 'image_generate',
+          prompt: '冷淡日常感的下班自拍，窗边自然光，真实手机随手拍',
+          caption: '该我了',
+          shareKind: 'selfie',
+        },
+      ],
+      stateDelta: {},
+      deliveryCue: {
+        socialIntent: 'share',
+        affectTone: 'playful',
+        visualShareIntent: 0.9,
+      },
+    });
+
+    expect(plan.messages).toEqual(['先等下']);
+    expect(plan.imageIntent?.prompt).toContain('冷淡日常感的下班自拍');
+    expect(extractStructuredReplyBeats(plan)).toHaveLength(3);
+    expect(hasStructuredReplyNonTextBeats(plan)).toBe(true);
+    expect(buildStructuredReplyTimingText(plan)).toBe('先等下');
+    expect(buildStructuredReplyHistoryText(plan)).toContain('发送了一个表情包');
+    expect(buildStructuredReplyHistoryText(plan)).toContain('发了一张图');
   });
 
   it('renders state into the chat prompt', () => {

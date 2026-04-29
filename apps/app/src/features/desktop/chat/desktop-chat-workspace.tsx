@@ -110,7 +110,6 @@ import {
 } from "../../../lib/conversation-route";
 import { formatConversationTimestamp } from "../../../lib/format";
 import { useAppRuntimeConfig } from "../../../runtime/runtime-config-store";
-import { getCurrentWindowTargetPath } from "../../../runtime/desktop-windowing";
 import { useWorldOwnerStore } from "../../../store/world-owner-store";
 import {
   ConversationThreadPanel,
@@ -143,8 +142,6 @@ import {
   type DesktopChatRouteState,
 } from "./desktop-chat-route-state";
 import { buildDesktopMobileCallHandoffHash } from "./desktop-mobile-call-handoff-route-state";
-import { buildDesktopNoteWindowRouteHash } from "./desktop-note-window-route-state";
-import { createDesktopNoteDraft } from "./desktop-notes-storage";
 import { openDesktopChatWindow } from "./desktop-chat-window-route-state";
 
 type DesktopChatWorkspaceProps = {
@@ -1147,17 +1144,7 @@ export function DesktopChatWorkspace({
       return;
     }
 
-    const draft = createDesktopNoteDraft();
-    void navigate({
-      to: "/tabs/favorites",
-      hash: buildDesktopNoteWindowRouteHash({
-        draftId: draft.draftId,
-        returnTo:
-          typeof window !== "undefined"
-            ? getCurrentWindowTargetPath()
-            : "/tabs/chat",
-      }),
-    });
+    return;
   }
 
   function handleToggleSidePanel(

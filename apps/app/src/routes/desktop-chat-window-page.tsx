@@ -220,7 +220,7 @@ function focusMainChatWindow(targetPath: string) {
     return;
   }
 
-  void focusMainDesktopWindow(targetPath).then((focused) => {
+  void focusMainDesktopWindow().then((focused) => {
     if (focused) {
       void closeCurrentDesktopWindow();
       return;

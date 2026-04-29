@@ -4,6 +4,7 @@ import type {
   PersonalityProfile,
 } from '../ai/ai.types';
 import { sanitizeAiText } from '../ai/ai-text-sanitizer';
+import { extractStructuredReplyTextMessages } from '../ai/npc-state-vector';
 import type { CharacterEntity } from '../characters/character.entity';
 import {
   planChatReplyDelivery,
@@ -23,11 +24,16 @@ export function normalizeStructuredProactiveMessages(input: {
   }
 
   const rawMessages =
-    structuredPlan?.messages?.length && structuredPlan.messages.some(Boolean)
-      ? structuredPlan.messages
+    structuredPlan
+      ? extractStructuredReplyTextMessages(structuredPlan)
+      : [];
+
+  const fallbackMessages =
+    rawMessages.length > 0
+      ? rawMessages
       : [input.result.text];
 
-  return rawMessages
+  return fallbackMessages
     .map((message) => sanitizeAiText(message).trim())
     .filter(Boolean)
     .filter((message) => !isSilentPlaceholderMessage(message))

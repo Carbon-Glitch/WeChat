@@ -385,7 +385,7 @@ export function DesktopChatFilesPage() {
         actionLabel: canRevealSavedFile ? "打开位置" : undefined,
         onAction: savedPath
           ? () => {
-              void revealSavedFile(savedPath).then((revealed) => {
+              void revealSavedFile().then((revealed) => {
                 setActionNotice({
                   message: revealed
                     ? "已打开所在位置。"

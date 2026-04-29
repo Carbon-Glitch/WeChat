@@ -23,10 +23,15 @@ import {
   ChatTurnReadinessResult,
   ChatTurnSemantics,
   GenerateReplyResult,
+  StructuredReplyBeat,
+  StructuredReplyPlan,
 } from '../ai/ai.types';
 import {
   applyNpcStateDelta,
+  buildStructuredReplyHistoryText,
+  buildStructuredReplyTimingText,
   buildInitialNpcStateVector,
+  extractStructuredReplyBeats,
   normalizeNpcStateVector,
 } from '../ai/npc-state-vector';
 import { WorldOwnerService } from '../auth/world-owner.service';
@@ -46,6 +51,7 @@ import { ActionRuntimeService } from '../action-runtime/action-runtime.service';
 import { CyberAvatarService } from '../cyber-avatar/cyber-avatar.service';
 import { SELF_CHARACTER_ID } from '../characters/default-characters';
 import { SelfAgentService } from '../self-agent/self-agent.service';
+import { FriendshipEntity } from '../social/friendship.entity';
 import { ConversationEntity } from './conversation.entity';
 import {
   filterUserFacingConversations,
@@ -108,6 +114,7 @@ import {
   planChatReplyDelivery,
   resolveBuiltinStickerAttachment,
   splitReplyTextsForDelivery,
+  type ChatMoodTag,
   type CharacterOrchestrationTraits,
   type ChatOrchestrationContext,
   type ChatReplyDeliveryPlan,
@@ -262,6 +269,8 @@ export class ChatService {
     private groupMemberRepo: Repository<GroupMemberEntity>,
     @InjectRepository(GroupMessageEntity)
     private groupMessageRepo: Repository<GroupMessageEntity>,
+    @InjectRepository(FriendshipEntity)
+    private friendshipRepo: Repository<FriendshipEntity>,
   ) {}
 
   async getOrCreateConversation(
@@ -1335,9 +1344,16 @@ export class ChatService {
       recentHistory: input.replyConversationHistory,
       visibleCutoff: this.getVisibleMessageCutoff(input.entity),
     });
+    const relationshipStateSection =
+      await this.buildRelationshipStatePromptSection({
+        ownerId: input.ownerId,
+        character: charEntity,
+        conversation: input.entity,
+      });
     const extraSystemPromptSections = [
       ...replyModalities.promptSections,
       ...turnReplyGuidance.promptSections,
+      ...(relationshipStateSection ? [relationshipStateSection] : []),
       ...(semanticRecallSection ? [semanticRecallSection] : []),
     ];
     let selfAgentWorkspaceSections: string[] = [];
@@ -1478,9 +1494,14 @@ export class ChatService {
         },
       });
     }
+    const structuredReplyPlan = aiReplyResult?.structuredPlan;
+    const plannedReplyBeats = extractStructuredReplyBeats(structuredReplyPlan);
+    const hasPlannedRichReply = plannedReplyBeats.some(
+      (beat) => beat.kind !== 'text',
+    );
     const normalizedAssistantReplyText =
-      aiReplyResult?.structuredPlan?.behavior === 'IGNORE' ||
-      aiReplyResult?.structuredPlan?.behavior === 'SILENT'
+      structuredReplyPlan?.behavior === 'IGNORE' ||
+      structuredReplyPlan?.behavior === 'SILENT'
         ? ''
         : resolveAssistantReplyText({
             text: assistantReplyText,
@@ -1488,26 +1509,30 @@ export class ChatService {
             plan: {
               ...replyModalities,
               imagePrompt:
-                aiReplyResult?.structuredPlan?.imageIntent?.prompt ??
+                structuredReplyPlan?.imageIntent?.prompt ??
                 replyModalities.imagePrompt,
             },
             fallbackText: '收到。',
           });
+    const replyTimingText =
+      buildStructuredReplyTimingText(structuredReplyPlan) ||
+      normalizedAssistantReplyText;
     const orchestrationContext: ChatOrchestrationContext = {
-      behavior: aiReplyResult?.structuredPlan?.behavior,
+      behavior: structuredReplyPlan?.behavior,
       stateVector:
         charEntity?.profile?.stateVector ?? effectiveProfile.stateVector,
-      stateDelta: aiReplyResult?.structuredPlan?.stateDelta,
-      deliveryCue: aiReplyResult?.structuredPlan?.deliveryCue,
+      stateDelta: structuredReplyPlan?.stateDelta,
+      deliveryCue: structuredReplyPlan?.deliveryCue,
       dailyState:
         charEntity?.profile?.dailyState ?? effectiveProfile.dailyState,
       scene: 'chat',
       currentActivity: chatContext.currentActivity,
-      replyText: normalizedAssistantReplyText,
+      replyText: replyTimingText,
       hasExplicitRichReply:
+        hasPlannedRichReply ||
         replyModalities.includeVoice ||
         Boolean(
-          aiReplyResult?.structuredPlan?.imageIntent?.prompt ??
+          structuredReplyPlan?.imageIntent?.prompt ??
           replyModalities.imagePrompt,
         ),
       now: new Date(),
@@ -1532,7 +1557,7 @@ export class ChatService {
       replyDeliveryPlan.behavior === 'SILENT'
         ? ''
         : normalizedAssistantReplyText;
-    orchestrationContext.replyText = effectiveAssistantReplyText;
+    orchestrationContext.replyText = replyTimingText || effectiveAssistantReplyText;
     const supplementalSticker = await this.resolveReplyStickerAttachment({
       plan: replyDeliveryPlan,
       behavior: replyDeliveryPlan.behavior,
@@ -1566,15 +1591,17 @@ export class ChatService {
     }
 
     const results: Message[] = [];
-    if (effectiveAssistantReplyText || supplementalSticker) {
+    if (effectiveAssistantReplyText || supplementalSticker || plannedReplyBeats.length > 0) {
       const assistantReply = await this.createAssistantReplyMessages({
         conversationId: convId,
         characterId: charId,
         characterName: profile.name,
         text: effectiveAssistantReplyText,
         behavior: replyDeliveryPlan.behavior,
+        structuredPlan: structuredReplyPlan,
+        currentActivity: chatContext.currentActivity,
         modalities: replyModalities,
-        explicitImagePrompt: aiReplyResult?.structuredPlan?.imageIntent?.prompt,
+        explicitImagePrompt: structuredReplyPlan?.imageIntent?.prompt,
         supplementalSticker,
         ambientImagePrompt,
         replyFormatting: turnReplyGuidance.replyFormatting,
@@ -1598,13 +1625,14 @@ export class ChatService {
           latestAiEntity.createdAt ?? new Date(),
         );
       }
-      if (
-        this.shouldIncludeAssistantMessageInHistory(effectiveAssistantReplyText)
-      ) {
+      const assistantHistoryText =
+        buildStructuredReplyHistoryText(structuredReplyPlan) ||
+        effectiveAssistantReplyText;
+      if (this.shouldIncludeAssistantMessageInHistory(assistantHistoryText)) {
         input.history.push({
           role: 'assistant',
-          content: effectiveAssistantReplyText,
-          parts: this.buildTextAiParts(effectiveAssistantReplyText),
+          content: assistantHistoryText,
+          parts: this.buildTextAiParts(assistantHistoryText),
           characterId: charId,
         });
       }
@@ -1953,6 +1981,8 @@ export class ChatService {
     characterName: string;
     text: string;
     behavior?: ChatBehaviorMode;
+    structuredPlan?: StructuredReplyPlan;
+    currentActivity?: string | null;
     modalities: AssistantReplyModalitiesPlan;
     explicitImagePrompt?: string;
     supplementalSticker?: MessageAttachment;
@@ -2004,29 +2034,124 @@ export class ChatService {
         createdAt: new Date(timestampMs),
       };
     };
+    const normalizedPlan = input.structuredPlan
+      ? normalizeStructuredReplyPlan(input.structuredPlan)
+      : undefined;
+    const plannedBeats = extractStructuredReplyBeats(normalizedPlan);
+    let deferredImageReply: DeferredAssistantImageReply | undefined;
 
-    const textParts = splitReplyTextsForDelivery({
-      text: input.text,
-      behavior: input.behavior,
-      maxChunks: input.replyFormatting?.maxTextMessages,
-      maxChunkLength: input.replyFormatting?.maxChunkLength,
-    });
+    if (plannedBeats.length > 0) {
+      for (const beat of plannedBeats) {
+        if (beat.kind === 'text') {
+          const draftStamp = nextAssistantDraftStamp('text');
+          drafts.push({
+            ...draftStamp,
+            conversationId: input.conversationId,
+            senderType: 'character' as const,
+            senderId: input.characterId,
+            senderName: input.characterName,
+            type: 'text' as const,
+            text: beat.text,
+            attachmentKind: null as string | null,
+            attachmentPayload: null as string | null,
+          });
+          continue;
+        }
 
-    for (let i = 0; i < textParts.length; i++) {
-      const draftStamp = nextAssistantDraftStamp('text');
-      drafts.push({
-        ...draftStamp,
-        conversationId: input.conversationId,
-        senderType: 'character' as const,
-        senderId: input.characterId,
-        senderName: input.characterName,
-        type: 'text' as const,
-        text: textParts[i],
-        attachmentKind: null as string | null,
-        attachmentPayload: null as string | null,
+        if (beat.kind === 'sticker') {
+          const stickerAttachment = await this.resolvePlannedStickerAttachment({
+            beat,
+            behavior: input.behavior,
+            currentActivity: input.currentActivity,
+            replyText: input.text,
+          });
+          if (!stickerAttachment) {
+            continue;
+          }
+
+          const draftStamp = nextAssistantDraftStamp('sticker');
+          drafts.push({
+            ...draftStamp,
+            conversationId: input.conversationId,
+            senderType: 'character' as const,
+            senderId: input.characterId,
+            senderName: input.characterName,
+            type: 'sticker' as const,
+            text: `[表情包] ${
+              stickerAttachment.label ?? stickerAttachment.stickerId
+            }`,
+            attachmentKind: stickerAttachment.kind,
+            attachmentPayload: JSON.stringify(stickerAttachment),
+          });
+          continue;
+        }
+
+        if (!deferredImageReply) {
+          deferredImageReply = {
+            conversationId: input.conversationId,
+            characterId: input.characterId,
+            characterName: input.characterName,
+            imagePrompt: beat.prompt,
+          };
+        }
+      }
+    } else {
+      const textParts = splitReplyTextsForDelivery({
+        text: input.text,
+        behavior: input.behavior,
+        maxChunks: input.replyFormatting?.maxTextMessages,
+        maxChunkLength: input.replyFormatting?.maxChunkLength,
       });
+
+      for (let i = 0; i < textParts.length; i++) {
+        const draftStamp = nextAssistantDraftStamp('text');
+        drafts.push({
+          ...draftStamp,
+          conversationId: input.conversationId,
+          senderType: 'character' as const,
+          senderId: input.characterId,
+          senderName: input.characterName,
+          type: 'text' as const,
+          text: textParts[i],
+          attachmentKind: null as string | null,
+          attachmentPayload: null as string | null,
+        });
+      }
+      if (input.supplementalSticker?.kind === 'sticker') {
+        const draftStamp = nextAssistantDraftStamp('sticker');
+        drafts.push({
+          ...draftStamp,
+          conversationId: input.conversationId,
+          senderType: 'character' as const,
+          senderId: input.characterId,
+          senderName: input.characterName,
+          type: 'sticker' as const,
+          text: `[表情包] ${
+            input.supplementalSticker.label ??
+            input.supplementalSticker.stickerId
+          }`,
+          attachmentKind: input.supplementalSticker.kind,
+          attachmentPayload: JSON.stringify(input.supplementalSticker),
+        });
+      }
+      const deferredImagePrompt =
+        input.explicitImagePrompt ??
+        input.modalities.imagePrompt ??
+        input.ambientImagePrompt;
+      deferredImageReply = deferredImagePrompt
+        ? {
+            conversationId: input.conversationId,
+            characterId: input.characterId,
+            characterName: input.characterName,
+            imagePrompt: deferredImagePrompt,
+          }
+        : undefined;
     }
-    if (input.supplementalSticker?.kind === 'sticker') {
+
+    if (
+      input.supplementalSticker?.kind === 'sticker' &&
+      !drafts.some((draft) => draft.type === 'sticker')
+    ) {
       const draftStamp = nextAssistantDraftStamp('sticker');
       drafts.push({
         ...draftStamp,
@@ -2042,18 +2167,21 @@ export class ChatService {
         attachmentPayload: JSON.stringify(input.supplementalSticker),
       });
     }
-    const deferredImagePrompt =
-      input.explicitImagePrompt ??
-      input.modalities.imagePrompt ??
-      input.ambientImagePrompt;
-    const deferredImageReply = deferredImagePrompt
-      ? {
-          conversationId: input.conversationId,
-          characterId: input.characterId,
-          characterName: input.characterName,
-          imagePrompt: deferredImagePrompt,
-        }
-      : undefined;
+
+    if (!deferredImageReply) {
+      const deferredImagePrompt =
+        input.explicitImagePrompt ??
+        input.modalities.imagePrompt ??
+        input.ambientImagePrompt;
+      deferredImageReply = deferredImagePrompt
+        ? {
+            conversationId: input.conversationId,
+            characterId: input.characterId,
+            characterName: input.characterName,
+            imagePrompt: deferredImagePrompt,
+          }
+        : undefined;
+    }
 
     if (!input.modalities.includeVoice) {
       return {

@@ -487,7 +487,7 @@ function MobileGroupChatDetailsPage({ groupId }: { groupId: string }) {
         },
       },
     ];
-  }, [groupId, groupRouteHash, membersQuery.data, navigate, visibleMemberCount]);
+  }, [groupId, groupRouteHash, membersQuery.data, navigate, visibleMemberCount, t]);
 
   const hasCollapsedMembers = totalMemberCount > COLLAPSED_MEMBER_PREVIEW_COUNT;
   const dangerSheetConfig =

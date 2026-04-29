@@ -1421,15 +1421,12 @@ export function DesktopMobilePage() {
                 variant="secondary"
                 size="sm"
                 onClick={() => {
-                  void hydrateMiniProgramsStateFromNative().then(
-                    (nextMiniProgramsState) => {
-                      setMiniProgramsState(nextMiniProgramsState);
-                      setNotice(
-                        nextMiniProgramsState.activeMiniProgramId
-                          ? t(msg`已刷新小程序接力内容。`)
-                          : t(msg`小程序面板里还没有可同步到手机的最近使用。`),
-                      );
-                    },
+                  const nextMiniProgramsState = hydrateMiniProgramsStateFromNative();
+                  setMiniProgramsState(nextMiniProgramsState);
+                  setNotice(
+                    nextMiniProgramsState.activeMiniProgramId
+                      ? t(msg`已刷新小程序接力内容。`)
+                      : t(msg`小程序面板里还没有可同步到手机的最近使用。`),
                   );
                 }}
                 className="rounded-[10px] border-[color:var(--border-faint)] bg-white shadow-none hover:bg-[color:var(--surface-console)]"
@@ -1637,15 +1634,14 @@ export function DesktopMobilePage() {
                   size="sm"
                   variant="secondary"
                   onClick={() => {
-                    void hydrateLiveCompanionFromNative().then((store) => {
-                      setLiveDraft(store.draft);
-                      setLiveHistory(store.history);
-                      setNotice(
-                        store.history[0]?.title || store.draft.title.trim()
-                          ? t(msg`已刷新直播接力内容。`)
-                          : t(msg`直播伴侣还没有可同步到手机的内容。`),
-                      );
-                    });
+                    const store = hydrateLiveCompanionFromNative();
+                    setLiveDraft(store.draft);
+                    setLiveHistory(store.history);
+                    setNotice(
+                      store.history[0]?.title || store.draft.title.trim()
+                        ? t(msg`已刷新直播接力内容。`)
+                        : t(msg`直播伴侣还没有可同步到手机的内容。`),
+                    );
                   }}
                   className="rounded-[10px] border-[color:var(--border-faint)] bg-white shadow-none hover:bg-[color:var(--surface-console)]"
                 >

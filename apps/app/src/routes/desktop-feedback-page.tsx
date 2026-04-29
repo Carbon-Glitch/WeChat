@@ -826,7 +826,7 @@ export function DesktopFeedbackPage() {
       actionLabel: canRevealSavedFile ? t(msg`打开位置`) : undefined,
       onAction: savedPath
         ? () => {
-            void revealSavedFile(savedPath).then((revealed) => {
+            void revealSavedFile().then((revealed) => {
               setNotice({
                 message: revealed
                   ? t(msg`已打开反馈包所在位置。`)

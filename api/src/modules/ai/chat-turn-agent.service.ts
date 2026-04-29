@@ -22,6 +22,8 @@ import type {
   ChatMessage,
   ChatTurnReadinessResult,
   PersonalityProfile,
+  StructuredAffectTone,
+  StructuredReplyBeat,
   StructuredReplyPlan,
 } from './ai.types';
 import {
@@ -53,11 +55,38 @@ const ImageSharePlannerInputSchema = z.object({
 
 type ImageSharePlannerInput = z.infer<typeof ImageSharePlannerInputSchema>;
 
+const StickerReplyPlannerInputSchema = z.object({
+  count: z.number().int().min(1).max(3).default(1),
+  mood: z
+    .enum([
+      'happy',
+      'playful',
+      'warm',
+      'comfort',
+      'tired',
+      'awkward',
+      'anxious',
+      'grateful',
+      'annoyed',
+      'busy',
+    ] as const satisfies readonly StructuredAffectTone[])
+    .optional(),
+  reason: z.string().min(1).max(120),
+  labelHint: z.string().max(40).optional(),
+});
+
+type StickerReplyPlannerInput = z.infer<typeof StickerReplyPlannerInputSchema>;
+
 type BubbleNaturalnessOutput = z.infer<typeof BubbleNaturalnessSchema>;
 
 type SharedAgentContext = {
   profileName: string;
   relationship: string;
+  relationshipStage?: string;
+  dailyMood?: string;
+  dailyEnergy?: number;
+  openThreads: string[];
+  activeGoals: string[];
   currentActivity?: string | null;
   conversationId?: string;
   characterId?: string;
@@ -105,6 +134,12 @@ export class ChatTurnAgentService {
           '不要因为用户发得短就机械 HOLD；只有在你真觉得对方还会继续发时才 HOLD。',
           'suggestedWaitMs 只在 HOLD 时填写，通常 700 到 2600ms，最多 4000ms。',
           `角色：${context.profileName}；关系：${context.relationship}。`,
+          context.relationshipStage
+            ? `关系阶段：${context.relationshipStage}。`
+            : '',
+          context.dailyMood
+            ? `今日情绪：${context.dailyMood}。`
+            : '',
           `角色当前状态：${context.currentActivity?.trim() || 'free'}。`,
           `这轮连续消息数：${context.ownerTurnMessages.length}。`,
         ].join('\n');
@@ -121,6 +156,19 @@ export class ChatTurnAgentService {
       context: {
         profileName: input.profile.name,
         relationship: input.profile.relationship,
+        relationshipStage: input.profile.growthArc?.currentStage,
+        dailyMood: input.profile.dailyState?.dailyMood,
+        dailyEnergy: input.profile.dailyState?.dailyEnergy,
+        openThreads:
+          input.profile.socialLedger?.unresolvedThreads
+            ?.map((thread) => thread.topic.trim())
+            .filter(Boolean)
+            .slice(0, 3) ?? [],
+        activeGoals:
+          input.profile.growthArc?.currentGoals
+            ?.map((goal) => goal.trim())
+            .filter(Boolean)
+            .slice(0, 3) ?? [],
         currentActivity: input.chatContext?.currentActivity,
         conversationId: input.usageContext?.conversationId,
         characterId: input.profile.characterId,
@@ -185,6 +233,19 @@ export class ChatTurnAgentService {
       systemPrompt: input.systemPrompt,
       profileName: input.profile.name,
       relationship: input.profile.relationship,
+      relationshipStage: input.profile.growthArc?.currentStage,
+      dailyMood: input.profile.dailyState?.dailyMood,
+      dailyEnergy: input.profile.dailyState?.dailyEnergy,
+      openThreads:
+        input.profile.socialLedger?.unresolvedThreads
+          ?.map((thread) => thread.topic.trim())
+          .filter(Boolean)
+          .slice(0, 3) ?? [],
+      activeGoals:
+        input.profile.growthArc?.currentGoals
+          ?.map((goal) => goal.trim())
+          .filter(Boolean)
+          .slice(0, 3) ?? [],
       currentActivity: input.chatContext?.currentActivity,
       conversationId: input.usageContext?.conversationId,
       characterId: input.profile.characterId,
@@ -226,23 +287,41 @@ export class ChatTurnAgentService {
             agentContext.systemPrompt,
             '<sdk_chat_delivery_contract>',
             '你必须返回结构化 reply plan。',
-            'messages 是最终真正要发给用户的聊天气泡，不是段落切分结果。',
+            '优先用 beats 规划这轮真实动作。beats 是按真实发出顺序排列的动作队列，支持 text / sticker / image_generate。',
+            'messages 是兼容字段，只保留 text beats 的文本；如果这轮只发表情包或图片，messages 可以为空。',
             '把当前输入里的多条 user 消息视为同一个连续回合整体理解，不要只抓最后一句。',
-            '回复长度规则（必须遵守）：NORMAL=1条短句(2-20字)；BURST=2-5条短句；SILENT=1条只发"。""…"或" "；ESSAY=1条长文(100-300字)；IGNORE=空。',
+            '回复长度规则（必须遵守）：NORMAL=1条短句(2-20字)；BURST=2-5个动作；SILENT=1条只发"。""…"或" "；ESSAY=1条长文(100-300字)；IGNORE=空。',
             '真人的回复经常只有2-5个字：哈哈、确实、笑死、？、嗯嗯、哦。',
             '情绪主导决策：如果此刻不想说话，用 SILENT 或 IGNORE；如果情绪激动想倾诉，用 ESSAY。',
             '不要每条都回，你不是客服。如果用户的消息无聊/重复/让你无语，优先 SILENT。',
             '如果 behavior 是 NORMAL/BURST，每条消息最多20字，总字数不超过50字。',
             '如果 behavior 是 ESSAY，可以写 100-300 字，不受20字限制。',
             '如果 behavior 是 SILENT，messages 必须是 ["."] 或 ["…"] 或 [" "]，表示无语但不想晾着对方。',
-            '如果你判断这轮应该真的发一张生成图片，而不是只用文字假装，请调用 plan_image_share 工具来准备图片提示词，并把返回的 prompt 写进 imageIntent.prompt。',
-            '只有在你真的要发图片附件时才填写 imageIntent。不要在 messages 里写“（发了一张……）”“[图片]”这种舞台说明冒充发图。',
+            '如果这轮只想发表情包，允许 beats 里只有 sticker，不必硬补文字。',
+            '如果你判断这轮应该真的发一张生成图片，而不是只用文字假装，请调用 plan_image_share 工具来准备图片提示词，并写进 image_generate beat，同时保持 imageIntent.prompt 一致。',
+            '如果你判断这轮适合发表情包，请调用 plan_sticker_reply 工具，再把返回的 sticker beats 填进最终结果。',
+            '只有在你真的要发图片附件时才填写 imageIntent。不要在 text beat 或 messages 里写“（发了一张……）”“[图片]”这种舞台说明冒充发图。',
             '当用户发来照片、现场图、证明图，然后用“该你了”“轮到你了”“你也来一张”这类社交语气把球踢回来时，如果角色会顺手回图，就调用 plan_image_share。',
-            '如果要 BURST，必须让每条气泡都像真人会单独发出去的一条消息。',
-            '每条消息都必须语义完整、独立成立。',
-            '不要输出只剩逗号、顿号、连接词、铺垫词的半截气泡。',
+            '如果要 BURST，必须让每个动作都像真人会真的单独发出去的一步。',
+            '所有 text beat 都必须语义完整、独立成立。',
+            '不要输出只剩逗号、顿号、连接词、铺垫词的半截 text beat。',
             '严禁长段落、书面语、客服话术（ESSAY 除外）。',
             `角色：${agentContext.profileName}；关系：${agentContext.relationship}。`,
+            agentContext.relationshipStage
+              ? `关系阶段：${agentContext.relationshipStage}。`
+              : '',
+            agentContext.dailyMood
+              ? `今日情绪：${agentContext.dailyMood}。`
+              : '',
+            typeof agentContext.dailyEnergy === 'number'
+              ? `今日能量：${Math.round(agentContext.dailyEnergy * 100)}%。`
+              : '',
+            agentContext.openThreads.length
+              ? `没收尾的话题：${agentContext.openThreads.join(' / ')}。`
+              : '',
+            agentContext.activeGoals.length
+              ? `角色最近在意的事：${agentContext.activeGoals.join(' / ')}。`
+              : '',
             `角色当前状态：${agentContext.currentActivity?.trim() || 'free'}。`,
             `用户这一回合连续发了 ${agentContext.ownerTurnMessages.length} 条。`,
             agentContext.retryReason
@@ -255,7 +334,10 @@ export class ChatTurnAgentService {
         },
         outputType: StructuredReplyPlanSchema,
         outputGuardrails: [outputGuardrail],
-        tools: [this.createImageSharePlannerTool()],
+        tools: [
+          this.createImageSharePlannerTool(),
+          this.createStickerReplyPlannerTool(),
+        ],
       });
 
       try {
@@ -321,6 +403,22 @@ export class ChatTurnAgentService {
     return {
       name: 'bubble_naturalness_guardrail',
       execute: async ({ agentOutput, context }) => {
+        const textMessages =
+          agentOutput.beats
+            ?.filter(
+              (
+                beat,
+              ): beat is Extract<StructuredReplyBeat, { kind: 'text' }> =>
+                beat.kind === 'text',
+            )
+            .map((beat) => beat.text.trim())
+            .filter(Boolean) ?? agentOutput.messages;
+        if (!textMessages.length) {
+          return {
+            tripwireTriggered: false,
+          };
+        }
+
         const guardrailAgent = new Agent<
           BeatPlanAgentContext,
           typeof BubbleNaturalnessSchema
@@ -350,7 +448,7 @@ export class ChatTurnAgentService {
 
         const inspectionInput = [
           '请检查这组 messages 是否自然：',
-          JSON.stringify(agentOutput.messages),
+          JSON.stringify(textMessages),
         ].join('\n');
         const result = await run(guardrailAgent, inspectionInput, {
           context: context.context,
@@ -399,6 +497,12 @@ export class ChatTurnAgentService {
           prompt: [
             `${context.profileName}，${shareLabel}。`,
             `当前关系：${context.relationship}。`,
+            context.relationshipStage?.trim()
+              ? `关系阶段：${context.relationshipStage.trim()}。`
+              : '',
+            context.dailyMood?.trim()
+              ? `角色今天的情绪底色：${context.dailyMood.trim()}。`
+              : '',
             context.currentActivity?.trim()
               ? `当前状态或活动：${context.currentActivity.trim()}。`
               : '',
@@ -414,6 +518,51 @@ export class ChatTurnAgentService {
           ]
             .filter(Boolean)
             .join(' '),
+        };
+      },
+    });
+  }
+
+  private createStickerReplyPlannerTool() {
+    return tool<typeof StickerReplyPlannerInputSchema, BeatPlanAgentContext>({
+      name: 'plan_sticker_reply',
+      description:
+        '当角色决定这轮适合只发表情包或夹一个表情包时调用，返回更像真人会发出的 sticker beats 提案。',
+      parameters: StickerReplyPlannerInputSchema,
+      execute: (
+        input: StickerReplyPlannerInput,
+        runContext: RunContext<BeatPlanAgentContext>,
+      ) => {
+        const context = runContext.context;
+        const mood = input.mood;
+        const label =
+          input.labelHint?.trim() ||
+          (mood === 'playful'
+            ? '坏笑'
+            : mood === 'annoyed'
+              ? '白眼'
+              : mood === 'awkward'
+                ? '扶额'
+                : mood === 'warm'
+                  ? '抱抱'
+                  : mood === 'happy'
+                    ? '笑死'
+                    : '表情包');
+
+        return {
+          beats: Array.from({ length: input.count }).map(() => ({
+            kind: 'sticker' as const,
+            mood,
+            label,
+          })),
+          rationale: [
+            `角色：${context.profileName}`,
+            `关系：${context.relationship}`,
+            mood ? `情绪：${mood}` : '',
+            `原因：${input.reason}`,
+          ]
+            .filter(Boolean)
+            .join('；'),
         };
       },
     });

@@ -178,9 +178,34 @@ export interface StructuredImageIntent {
   caption?: string;
 }
 
+export type StructuredImageShareKind =
+  | 'selfie'
+  | 'instant_photo'
+  | 'scene'
+  | 'proof'
+  | 'mood';
+
+export type StructuredReplyBeat =
+  | {
+      kind: 'text';
+      text: string;
+    }
+  | {
+      kind: 'sticker';
+      mood?: StructuredAffectTone;
+      label?: string;
+    }
+  | {
+      kind: 'image_generate';
+      prompt: string;
+      caption?: string;
+      shareKind?: StructuredImageShareKind;
+    };
+
 export interface StructuredReplyPlan {
   behavior: ChatBehaviorMode;
   messages: string[];
+  beats?: StructuredReplyBeat[];
   stateDelta: NpcStateDelta;
   stateRationale?: string;
   deliveryCue: StructuredDeliveryCue;

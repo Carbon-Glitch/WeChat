@@ -848,7 +848,7 @@ export function GroupQrPage() {
           : undefined,
       onAction: savedPath
         ? () => {
-            void revealSavedFile(savedPath).then((revealed) => {
+            void revealSavedFile().then((revealed) => {
               showNotice(
                 revealed
                   ? t(msg`已打开邀请卡所在位置。`)

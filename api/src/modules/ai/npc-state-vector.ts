@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type {
   ChatBehaviorMode,
   NpcStateDelta,
+  StructuredImageShareKind,
+  StructuredReplyBeat,
   NpcStateVector,
   PersonalityProfile,
   StructuredAffectTone,
@@ -127,6 +129,62 @@ const StructuredImageIntentSchema = z
   })
   .optional();
 
+const STRUCTURED_IMAGE_SHARE_KINDS = [
+  'selfie',
+  'instant_photo',
+  'scene',
+  'proof',
+  'mood',
+] as const satisfies readonly StructuredImageShareKind[];
+
+const StructuredTextBeatSchema = z.object({
+  kind: z.literal('text'),
+  text: z
+    .string()
+    .min(1)
+    .max(320)
+    .describe('一条真正发给用户的文本气泡。'),
+});
+
+const StructuredStickerBeatSchema = z.object({
+  kind: z.literal('sticker'),
+  mood: z
+    .enum(STRUCTURED_AFFECT_TONES)
+    .optional()
+    .describe('这张表情包想传达的情绪。'),
+  label: z
+    .string()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe('表情包偏好的文字标签，用于本地贴图匹配。'),
+});
+
+const StructuredImageBeatSchema = z.object({
+  kind: z.literal('image_generate'),
+  prompt: z
+    .string()
+    .min(8)
+    .max(320)
+    .describe('真正用于文生图的提示词。'),
+  caption: z
+    .string()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe('可选的配文提示。'),
+  shareKind: z
+    .enum(STRUCTURED_IMAGE_SHARE_KINDS)
+    .optional()
+    .describe('这张图更像自拍、现场图、证明图还是氛围图。'),
+});
+
+const StructuredReplyBeatSchema = z.discriminatedUnion('kind', [
+  StructuredTextBeatSchema,
+  StructuredStickerBeatSchema,
+  StructuredImageBeatSchema,
+]);
+
 export const StructuredReplyPlanSchema = z.object({
   behavior: z
     .enum([
@@ -143,10 +201,17 @@ export const StructuredReplyPlanSchema = z.object({
       '本轮外显聊天模式。SILENT=沉默(发句号/表情包表示无语但不晾着用户)，ESSAY=表达欲爆发写小作文(100-300字)，IGNORE=已读不回(messages为空)，其他为常规模式。',
     ),
   messages: z
-    .array(z.string().min(1).max(40))
+    .array(z.string().min(1).max(320))
     .max(5)
     .describe(
-      '角色真正发出的消息。BURST可拆2-5条，NORMAL通常1条，SILENT发1条"。"或"…"或" "，ESSAY不受20字限制可发1条长文。真人的回复经常只有2-5个字：哈哈、确实、笑死、？、嗯嗯。严禁长段落（ESSAY除外）。',
+      '兼容字段：文本气泡内容。若使用 beats，messages 里只保留 text beats 的文本；如果这轮只发表情包或图片，可以为空。ESSAY 可放 1 条长文。',
+    ),
+  beats: z
+    .array(StructuredReplyBeatSchema)
+    .max(6)
+    .optional()
+    .describe(
+      '按真实发出顺序排列的动作 beats。支持 text、sticker、image_generate。想只发图/只发表情包时，优先用 beats 表达。',
     ),
   stateDelta: z
     .object({
@@ -185,6 +250,98 @@ function readFiniteNumber(value: unknown) {
 
 function roundState(value: number) {
   return Math.round(value * 1000) / 1000;
+}
+
+function sanitizeStructuredMessageText(
+  text: string,
+  behavior: ChatBehaviorMode,
+) {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return '';
+  }
+
+  const maxLength = behavior === 'ESSAY' ? 320 : 40;
+  return trimmed.slice(0, maxLength);
+}
+
+function sanitizeStructuredReplyBeats(
+  beats: StructuredReplyBeat[] | undefined,
+  behavior: ChatBehaviorMode,
+) {
+  if (!beats?.length) {
+    return [];
+  }
+
+  const normalized: StructuredReplyBeat[] = [];
+  for (const beat of beats) {
+    if (beat.kind === 'text') {
+      const text = sanitizeStructuredMessageText(beat.text, behavior);
+      if (text) {
+        normalized.push({
+          kind: 'text',
+          text,
+        });
+      }
+      continue;
+    }
+
+    if (beat.kind === 'sticker') {
+      normalized.push({
+        kind: 'sticker',
+        mood: STRUCTURED_AFFECT_TONES.includes(
+          beat.mood ?? DELIVERY_CUE_DEFAULTS.affectTone,
+        )
+          ? beat.mood
+          : undefined,
+        label: beat.label?.trim() || undefined,
+      });
+      continue;
+    }
+
+    const prompt = beat.prompt?.trim();
+    if (!prompt) {
+      continue;
+    }
+
+    normalized.push({
+      kind: 'image_generate',
+      prompt: prompt.slice(0, 320),
+      caption: beat.caption?.trim() || undefined,
+      shareKind: STRUCTURED_IMAGE_SHARE_KINDS.includes(
+        beat.shareKind ?? 'instant_photo',
+      )
+        ? beat.shareKind
+        : undefined,
+    });
+  }
+
+  return normalized.slice(0, 6);
+}
+
+function deriveMessagesFromBeats(
+  beats: StructuredReplyBeat[],
+  behavior: ChatBehaviorMode,
+) {
+  const maxMessages =
+    behavior === 'IGNORE'
+      ? 0
+      : behavior === 'BURST'
+        ? 5
+        : behavior === 'ESSAY'
+          ? 1
+          : behavior === 'SILENT'
+            ? 1
+            : 2;
+
+  return beats
+    .filter(
+      (beat): beat is Extract<StructuredReplyBeat, { kind: 'text' }> =>
+        beat.kind === 'text',
+    )
+    .map((beat) => sanitizeStructuredMessageText(beat.text, behavior))
+    .filter(Boolean)
+    .slice(0, maxMessages);
 }
 
 function sanitizeStructuredDeliveryCue(
@@ -277,37 +434,155 @@ export function normalizeStructuredReplyPlan(
   value: StructuredReplyPlan,
 ): StructuredReplyPlan {
   const behavior = value.behavior;
-  const maxMessages =
-    behavior === 'IGNORE'
-      ? 0
-      : behavior === 'BURST'
-        ? 5
-        : behavior === 'ESSAY'
-          ? 1
-          : behavior === 'SILENT'
-            ? 1
-            : 2;
-  const messages =
+  const legacyMessages =
     behavior === 'IGNORE'
       ? []
       : value.messages
-          .map((message) => message.trim())
-          .filter(Boolean)
-          .slice(0, maxMessages);
+          .map((message) => sanitizeStructuredMessageText(message, behavior))
+          .filter(Boolean);
+  const legacyImageIntent = value.imageIntent?.prompt?.trim()
+    ? {
+        prompt: value.imageIntent.prompt.trim().slice(0, 320),
+        caption: value.imageIntent.caption?.trim() || undefined,
+      }
+    : undefined;
+  let beats = sanitizeStructuredReplyBeats(value.beats, behavior);
+  if (beats.length === 0) {
+    beats = [
+      ...legacyMessages.map(
+        (text) =>
+          ({
+            kind: 'text',
+            text,
+          }) satisfies StructuredReplyBeat,
+      ),
+      ...(legacyImageIntent
+        ? [
+            {
+              kind: 'image_generate',
+              prompt: legacyImageIntent.prompt,
+              caption: legacyImageIntent.caption,
+            } satisfies StructuredReplyBeat,
+          ]
+        : []),
+    ];
+  }
+
+  const messages =
+    behavior === 'IGNORE'
+      ? []
+      : deriveMessagesFromBeats(beats, behavior).length > 0
+        ? deriveMessagesFromBeats(beats, behavior)
+        : legacyMessages.slice(
+            0,
+            behavior === 'BURST'
+              ? 5
+              : behavior === 'ESSAY'
+                ? 1
+                : behavior === 'SILENT'
+                  ? 1
+                  : 2,
+          );
+  const imageBeat = beats.find(
+    (beat): beat is Extract<StructuredReplyBeat, { kind: 'image_generate' }> =>
+      beat.kind === 'image_generate',
+  );
 
   return {
     behavior,
     messages,
+    beats,
     stateDelta: sanitizeNpcStateDelta(value.stateDelta),
     stateRationale: value.stateRationale?.trim() || undefined,
     deliveryCue: sanitizeStructuredDeliveryCue(value.deliveryCue),
-    imageIntent: value.imageIntent?.prompt?.trim()
+    imageIntent: imageBeat
       ? {
-          prompt: value.imageIntent.prompt.trim().slice(0, 320),
-          caption: value.imageIntent.caption?.trim() || undefined,
+          prompt: imageBeat.prompt,
+          caption: imageBeat.caption,
         }
-      : undefined,
+      : legacyImageIntent,
   };
+}
+
+export function extractStructuredReplyBeats(plan?: StructuredReplyPlan | null) {
+  if (!plan) {
+    return [];
+  }
+
+  return normalizeStructuredReplyPlan(plan).beats ?? [];
+}
+
+export function extractStructuredReplyTextMessages(
+  plan?: StructuredReplyPlan | null,
+) {
+  if (!plan) {
+    return [];
+  }
+
+  return normalizeStructuredReplyPlan(plan).messages;
+}
+
+export function hasStructuredReplyNonTextBeats(
+  plan?: StructuredReplyPlan | null,
+) {
+  return extractStructuredReplyBeats(plan).some((beat) => beat.kind !== 'text');
+}
+
+export function buildStructuredReplyTimingText(
+  plan?: StructuredReplyPlan | null,
+) {
+  if (!plan) {
+    return '';
+  }
+
+  const textMessages = extractStructuredReplyTextMessages(plan);
+  if (textMessages.length > 0) {
+    return textMessages.join(' ');
+  }
+
+  const beats = extractStructuredReplyBeats(plan);
+  const stickerBeat = beats.find(
+    (beat): beat is Extract<StructuredReplyBeat, { kind: 'sticker' }> =>
+      beat.kind === 'sticker',
+  );
+  if (stickerBeat) {
+    return stickerBeat.label?.trim() || '表情包';
+  }
+
+  const imageBeat = beats.find(
+    (beat): beat is Extract<StructuredReplyBeat, { kind: 'image_generate' }> =>
+      beat.kind === 'image_generate',
+  );
+  if (imageBeat) {
+    return imageBeat.caption?.trim() || '图片';
+  }
+
+  return '';
+}
+
+export function buildStructuredReplyHistoryText(
+  plan?: StructuredReplyPlan | null,
+) {
+  if (!plan) {
+    return '';
+  }
+
+  const normalized = normalizeStructuredReplyPlan(plan);
+  if (normalized.behavior === 'IGNORE') {
+    return '';
+  }
+
+  const parts = (normalized.beats ?? []).flatMap((beat) => {
+    if (beat.kind === 'text') {
+      return beat.text.trim() ? [beat.text.trim()] : [];
+    }
+    if (beat.kind === 'sticker') {
+      return [`发送了一个表情包：${beat.label?.trim() || '表情包'}`];
+    }
+    return [beat.caption?.trim() ? `发了一张图：${beat.caption.trim()}` : '发了一张图'];
+  });
+
+  return parts.join(' ').slice(0, 320);
 }
 
 function resolveRelationshipStage(state: NpcStateVector) {
@@ -429,7 +704,7 @@ export function buildNpcStatePromptSection(profile: PersonalityProfile) {
 }
 
 export function structuredPlanToReplyText(plan: StructuredReplyPlan) {
-  return normalizeStructuredReplyPlan(plan).messages.join('||SPLIT||');
+  return extractStructuredReplyTextMessages(plan).join('||SPLIT||');
 }
 
 export function isSilentBehavior(behavior?: ChatBehaviorMode) {

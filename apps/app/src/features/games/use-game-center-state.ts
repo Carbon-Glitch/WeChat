@@ -89,9 +89,7 @@ export function useGameCenterState() {
 
   useEffect(() => {
     if (!stateReady && isDesktopRuntimeAvailable()) {
-      writeGameCenterState(state, {
-        syncNative: false,
-      });
+      writeGameCenterState(state);
       return;
     }
 
