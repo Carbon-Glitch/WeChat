@@ -1,12 +1,12 @@
 import { lazy } from "react";
 
-function lazyRoute<T extends Record<string, React.ComponentType<any>>>(
+function lazyRoute<T extends Record<string, React.ComponentType<unknown>>>(
   factory: () => Promise<T>,
   exportName: keyof T,
 ) {
   return lazy(async () => {
     const mod = await factory();
-    return { default: mod[exportName] as React.ComponentType<any> };
+    return { default: mod[exportName] as React.ComponentType<unknown> };
   });
 }
 
