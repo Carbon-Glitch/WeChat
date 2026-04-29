@@ -996,14 +996,15 @@ export function GroupChatThreadPanel({
     });
   };
 
-  const handleDesktopCallAction = (kind: DesktopChatCallKind) => {
-    if (isDesktop) {
-      setDesktopCallPanelState({
-        kind,
-        source: "desktop",
-      });
-      return;
-    }
+  const handleDesktopCallAction = useCallback(
+    (kind: DesktopChatCallKind) => {
+      if (isDesktop) {
+        setDesktopCallPanelState({
+          kind,
+          source: "desktop",
+        });
+        return;
+      }
 
     void navigate({
       to:
@@ -1016,7 +1017,9 @@ export function GroupChatThreadPanel({
         : {}),
     });
     onDesktopCallAction?.(kind);
-  };
+  },
+  [isDesktop, groupId, currentMobileGroupRouteHash, navigate, onDesktopCallAction],
+);
 
   useEffect(() => {
     if (!isDesktop || !desktopCallRequest) {

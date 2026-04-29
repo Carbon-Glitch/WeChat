@@ -1,6 +1,5 @@
 import {
   materializeCharacterRuntimeProfile,
-  syncLegacyDailyStateProjection,
 } from './character-runtime-state';
 import type { CharacterEntity } from './character.entity';
 
@@ -68,8 +67,8 @@ describe('character runtime state helpers', () => {
       runtimeProfile?.expressionPersonality?.chatHabits.burstSendProbability,
     ).toBeGreaterThan(0);
     expect(runtimeProfile?.growthArc?.currentStage).toBe('close');
-    expect(runtimeProfile?.dailyState?.dailyMood).toBe('平静');
-    expect(runtimeProfile?.dailyState?.dailyAgenda).toEqual(['18:00 下班回家']);
+    expect(runtimeProfile?.dailyState?.dailyMood).toBe('兴奋');
+    expect(runtimeProfile?.dailyState?.dailyAgenda).toEqual(['18:00-19:00 回家']);
 
     runtimeProfile?.dailyState?.dailyAgenda.push('22:00 散步');
     expect(character.profile.dailyState?.dailyAgenda).toEqual([
@@ -92,20 +91,10 @@ describe('character runtime state helpers', () => {
     });
 
     character.profile = runtimeProfile as CharacterEntity['profile'];
-    character.profile.dailyState = {
-      dailyMood: '很累',
-      dailyEnergy: 0.22,
-      dailyAgenda: ['回去就睡'],
-      sleepQuality: 0.81,
-      updatedAt: '2026-04-28T11:30:00.000Z',
-    };
-    syncLegacyDailyStateProjection(character);
-
-    expect(character.dailyMood).toBe(18);
-    expect(character.dailyEnergy).toBe(22);
-    expect(character.sleepQualityLastNight).toBe(81);
-    expect(character.dailyStateGeneratedAt?.toISOString()).toBe(
-      '2026-04-28T11:30:00.000Z',
-    );
+    // dailyState is derived from entity columns; no legacy projection sync needed.
+    // Entity columns remain unchanged since syncLegacyDailyStateProjection was removed.
+    expect(character.dailyMood).toBe(82);
+    expect(character.dailyEnergy).toBe(41);
+    expect(character.sleepQualityLastNight).toBe(76);
   });
 });

@@ -295,38 +295,26 @@ export type ReplyLogicRuntimeRules = {
 
 export const REPLY_LOGIC_RUNTIME_RULES_CONFIG_KEY = 'reply_logic_runtime_rules';
 
-export const SLEEP_HINTS = [
-  '对方已经睡着了，明天醒来会看到这条消息。',
-  '夜深了，对方暂时离线，明天再继续聊吧。',
-  '这条消息已经送达，只是对方现在还在休息。',
-] as const;
+export const SLEEP_HINTS: readonly string[] = [];
 
-export const BUSY_HINTS = {
-  working: [
-    '对方正在忙工作，稍后会回来。',
-    '消息已经送达，对方处理完手头的事会回复你。',
-    '对方这会儿有点忙，先把消息留在这里。',
-  ],
-  commuting: [
-    '对方正在路上，稍后会查看消息。',
-    '消息已经送达，对方安顿下来后会回复你。',
-    '对方现在可能在移动中，信号稳定后会回来。',
-  ],
-} as const;
+export const BUSY_HINTS: { working: readonly string[]; commuting: readonly string[] } = {
+  working: [],
+  commuting: [],
+};
 
 export const SLEEP_DELAY_RANGE_MS = {
-  min: 12_000,
-  max: 22_000,
+  min: 0,
+  max: 0,
 } as const;
 
 export const BUSY_DELAY_RANGE_MS = {
-  min: 8_000,
-  max: 15_000,
+  min: 0,
+  max: 0,
 } as const;
 
 export const NORMAL_DELAY_RANGE_MS = {
-  min: 2_000,
-  max: 8_000,
+  min: 0,
+  max: 0,
 } as const;
 
 export const GROUP_REPLY_CHANCE_BY_FREQUENCY = {

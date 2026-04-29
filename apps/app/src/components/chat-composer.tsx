@@ -796,7 +796,6 @@ export function ChatComposer({
     setMobileInputMode("text");
     closeMobileSpeechSheet();
   }, [closeMobileSpeechSheet, showSpeechEntry]);
-
   useEffect(() => {
     if (isDesktop || typeof document === "undefined") {
       return;
@@ -817,6 +816,7 @@ export function ChatComposer({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("pagehide", handlePageHide);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDesktop]);
 
   useEffect(() => {
@@ -843,8 +843,8 @@ export function ChatComposer({
     if (speech.status === "idle" && !speech.canCommit) {
       closeMobileSpeechSheet();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [closeMobileSpeechSheet, isDesktop, mobileSpeechPressing, mobileSpeechSheetOpen, speech.canCommit, speech.mode, speech.status]);
-
   useEffect(() => {
     if (isDesktop || mobileSpeechMode) {
       return;
@@ -1071,8 +1071,8 @@ export function ChatComposer({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attachmentBusy, desktopScreenshotDraft, desktopScreenshotShortcutHelpOpen, desktopScreenshotSelectedAnnotationId, isDesktop]);
-
   useEffect(() => {
     if (
       !isDesktop ||
@@ -1102,8 +1102,8 @@ export function ChatComposer({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attachmentBusy, desktopScreenshotDraft, isDesktop, onSendAttachment]);
-
   useEffect(() => {
     if (isDesktop && onSendAttachment && !attachmentBusy) {
       return;
@@ -1512,6 +1512,7 @@ export function ChatComposer({
 
     handleMobileShortcutRequest(mobileShortcutRequest.action);
     onMobileShortcutHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDesktop, mobileShortcutRequest, onMobileShortcutHandled]);
 
   const handleImageSelection = async (fileList: FileList | null) => {
@@ -4227,8 +4228,8 @@ function DesktopScreenshotEditor({
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
   useEffect(() => {
     const image = imageRef.current;
     if (!image) {

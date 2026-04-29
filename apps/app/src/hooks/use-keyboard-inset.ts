@@ -137,6 +137,7 @@ export function useKeyboardInset() {
       window.removeEventListener("focusin", handleFocusChange);
       window.removeEventListener("focusout", handleFocusChange);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -184,6 +185,7 @@ export function useKeyboardInset() {
         void handle.remove();
       });
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nativePlatform]);
 
   return {

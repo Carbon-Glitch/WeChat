@@ -8,6 +8,7 @@ import {
 import type {
   CharacterBlueprintAiGenerationTraceValue,
   CharacterBlueprintRecipeValue,
+  CharacterBlueprintSourceTypeValue,
 } from './character-blueprint.types';
 
 @Entity('character_blueprints')
@@ -19,7 +20,7 @@ export class CharacterBlueprintEntity {
   characterId: string;
 
   @Column()
-  sourceType: string;
+  sourceType: CharacterBlueprintSourceTypeValue;
 
   @Column()
   status: string;

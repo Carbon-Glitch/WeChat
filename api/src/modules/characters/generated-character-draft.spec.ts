@@ -63,6 +63,6 @@ describe('generated character draft helpers', () => {
     expect(recipe.memorySeed.coreMemory).toContain(
       '隐藏身份：白天在心理热线值班',
     );
-    expect(recipe.tone.coreDirective).toBe('先接住，再慢慢拆。');
+    expect(recipe.prompting.coreLogic).toBe('先接住，再慢慢拆。');
   });
 });

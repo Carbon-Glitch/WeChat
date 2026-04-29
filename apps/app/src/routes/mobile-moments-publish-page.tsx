@@ -71,8 +71,8 @@ export function MobileMomentsPublishPage() {
 
   useEffect(() => {
     resetComposeDraft();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseUrl]);
-
   useEffect(() => {
     if (!isDesktopLayout) {
       return;

@@ -2077,6 +2077,7 @@ export class FeedService implements OnModuleInit {
       .andWhere('post.statsPayload LIKE :marker', {
         marker: `%"momentPostId":"${momentPostId}"%`,
       })
+      .andWhere('post.deletedAt IS NULL')
       .orderBy('post.createdAt', 'DESC')
       .getOne();
   }

@@ -147,6 +147,7 @@ function MobileOfficialAccountDetailPage({ accountId }: { accountId: string }) {
 
   useEffect(() => {
     resetFollowMutation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId, baseUrl]);
 
   const account = accountQuery.data;

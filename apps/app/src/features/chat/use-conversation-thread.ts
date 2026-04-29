@@ -360,6 +360,7 @@ export function useConversationThread(conversationId: string) {
     const offReconnect = onSocketReconnect(() => {
       setSocketError(null);
     });
+    const timeoutsSnapshot = pendingMessageTimeoutsRef.current;
 
     return () => {
       clearDeliveryPresence();
@@ -372,11 +373,12 @@ export function useConversationThread(conversationId: string) {
       offError();
       offDisconnect();
       offReconnect();
-      for (const timeoutId of pendingMessageTimeoutsRef.current.values()) {
+      for (const timeoutId of timeoutsSnapshot.values()) {
         window.clearTimeout(timeoutId);
       }
-      pendingMessageTimeoutsRef.current.clear();
+      timeoutsSnapshot.clear();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseUrl, conversationId, invalidateReminderQueries, isReminderConversation, ownerId, queryClient, syncActiveConversationMessage, syncActiveConversationReadState, unreadSnapshotReady]);
 
   useEffect(() => {

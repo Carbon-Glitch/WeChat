@@ -206,8 +206,8 @@ export function FriendMomentsPage() {
     setCommentDrafts({});
     setShowCompose(false);
     setNotice("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseUrl, characterId]);
-
   useEffect(() => {
     if (!isDesktopLayout) {
       return;

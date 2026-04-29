@@ -250,10 +250,18 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
 
       this.cancelPendingDirectTurn(convId);
+
+      // 先立即回显用户消息，再异步生成 AI 回复（根本修复：避免前端 10s 超时）
+      const immediateResult = await this.chatService.sendMessageDetailed(
+        convId,
+        payload,
+        { skipAssistantReply: true },
+      );
+      for (const message of immediateResult.messages) {
+        this.emitThreadMessage(convId, message);
+      }
+
       if (activity === 'sleeping') {
-        await this.emitSystemMessage(convId, [
-          ...runtimeRules.sleepHintMessages,
-        ]);
         const delay =
           runtimeRules.sleepDelayMs.min +
           Math.random() *
@@ -265,11 +273,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
 
       if (activity && ['working', 'commuting'].includes(activity)) {
-        await this.emitSystemMessage(convId, [
-          ...(runtimeRules.busyHintMessages[
-            activity as keyof typeof runtimeRules.busyHintMessages
-          ] ?? ['对方现在有些忙，稍后会回复你。']),
-        ]);
         const delay =
           runtimeRules.busyDelayMs.min +
           Math.random() *
@@ -280,7 +283,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         return { event: 'message_sent', data: { conversationId: convId } };
       }
 
-      // Normal state: add a realistic read-and-think delay
+      // Normal state: LLM 调用时间本身就模拟了延迟，不需要额外 delay
       const normalDelay =
         runtimeRules.normalDelayMs.min +
         Math.random() *
@@ -380,22 +383,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return message;
   }
 
-  private async emitSystemMessage(conversationId: string, hints: string[]) {
-    const message = await this.chatService.saveSystemMessage(
-      conversationId,
-      hints[Math.floor(Math.random() * hints.length)],
-    );
-    this.emitThreadMessage(conversationId, message);
-  }
-
-  private async emitSystemNotice(conversationId: string, text: string) {
-    const message = await this.chatService.saveSystemMessage(
-      conversationId,
-      text,
-    );
-    this.emitThreadMessage(conversationId, message);
-  }
-
   private async deliverConversationReply(
     convId: string,
     characterId: string,
@@ -411,10 +398,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.emitTypingStop(convId, characterId, 'reply');
       await this.emitConversationFailure(convId);
       const failureMessage = this.describeReplyFailure(error);
-      if (this.shouldPersistReplyFailure(error)) {
-        await this.emitSystemNotice(convId, failureMessage);
-        return;
-      }
       this.emitConversationError(convId, failureMessage);
     }
   }
@@ -434,10 +417,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.emitTypingStop(convId, characterId, 'reply');
       await this.emitConversationFailure(convId);
       const failureMessage = this.describeReplyFailure(error);
-      if (this.shouldPersistReplyFailure(error)) {
-        await this.emitSystemNotice(convId, failureMessage);
-        return;
-      }
       this.emitConversationError(convId, failureMessage);
     }
   }
@@ -548,14 +527,6 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to(conversationId).emit('error', {
       message,
     });
-  }
-
-  private shouldPersistReplyFailure(error: unknown) {
-    return (
-      error instanceof AiProviderAuthError ||
-      (error instanceof Error &&
-        /invalid token|api key|authentication/i.test(error.message))
-    );
   }
 
   private describeReplyFailure(error: unknown) {

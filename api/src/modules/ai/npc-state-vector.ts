@@ -219,10 +219,10 @@ export const StructuredReplyPlanSchema = z.object({
     ),
   beats: z
     .array(StructuredReplyBeatSchema)
-    .max(6)
+    .max(8)
     .optional()
     .describe(
-      '按真实发出顺序排列的动作 beats。支持 text、sticker、image_generate。想只发图/只发表情包时，优先用 beats 表达。',
+      '按真实发出顺序排列的动作队列。支持：text（文本气泡）、sticker（表情包）、image_generate（生成图片）、pause（停顿）、think（内心OS）。这是核心输出字段，优先用 beats 而不是 messages 来表达。',
     ),
   stateDelta: z
     .object({

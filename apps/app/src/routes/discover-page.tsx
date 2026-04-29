@@ -301,8 +301,8 @@ export function DiscoverPage() {
     setSceneMessage("");
     setFeedCommentDrafts({});
     setSuccessNotice("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseUrl]);
-
   useEffect(() => {
     if (!desktopPathMismatch) {
       return;

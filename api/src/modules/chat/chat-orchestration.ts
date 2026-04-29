@@ -213,6 +213,7 @@ async function runAgenticDeliveryTimeline<TMessage extends TimelineMessage>(
 
   let activeStage: TimelineTypingStage = 'reply';
   let messageIndex = 0;
+  let pauseIndex = 0;
 
   // 犹豫手势优先
   if (plan.hesitationGesture === 'typing_then_cancel') {
@@ -231,48 +232,28 @@ async function runAgenticDeliveryTimeline<TMessage extends TimelineMessage>(
 
   await onTypingStart(activeStage);
 
-  // 遍历 beats：text 对应发送消息，pause 对应停顿
-  for (const beat of deliveryBeats) {
-    if (beat.kind === 'pause') {
-      // pause beat：停止typing，等待，然后重新开始typing
-      await onTypingStop(activeStage);
-      await sleep(clamp(beat.durationMs, 300, 8000));
-      activeStage = activeStage === 'reply' ? 'follow_up' : activeStage;
-      await onTypingStart(activeStage);
-      continue;
-    }
-
-    // text/sticker 消息发送
-    if (messageIndex >= messages.length) continue;
-    const message = messages[messageIndex];
-    messageIndex++;
-
-    await sleep(
-      computeTypingDuration(message.text ?? '', plan, {
-        isSticker: message.type === 'sticker',
-      }),
-    );
-    await onMessage(message);
-  }
-
-  // 如果 beats 处理完了还有剩余消息，用默认节奏发送
+  // 交错发送消息和 pause beats
+  // LLM 生成的 pause beats 按顺序穿插在消息之间：msg → pause → msg → pause → ...
   while (messageIndex < messages.length) {
     const message = messages[messageIndex];
     messageIndex++;
 
-    if (messageIndex > 1) {
-      await onTypingStop(activeStage);
-      await sleep(computeFollowUpPauseDuration(message.text ?? '', plan, rng));
-      activeStage = 'follow_up';
-      await onTypingStart(activeStage);
-    }
-
     await sleep(
       computeTypingDuration(message.text ?? '', plan, {
         isSticker: message.type === 'sticker',
       }),
     );
     await onMessage(message);
+
+    // 如果还有 pause beat，在下一条消息前执行停顿
+    if (pauseIndex < deliveryBeats.length) {
+      const beat = deliveryBeats[pauseIndex];
+      pauseIndex++;
+      await onTypingStop(activeStage);
+      await sleep(clamp(beat.durationMs, 300, 8000));
+      activeStage = 'follow_up';
+      await onTypingStart(activeStage);
+    }
   }
 
   await onTypingStop(activeStage);
@@ -555,20 +536,12 @@ export function computeTypingDuration(
 }
 
 export function computeFollowUpPauseDuration(
-  text: string,
-  plan: Pick<ChatReplyDeliveryPlan, 'behavior' | 'followUpDelayMs'>,
-  rng: RandomSource = Math.random,
+  _text: string,
+  _plan: Pick<ChatReplyDeliveryPlan, 'behavior' | 'followUpDelayMs'>,
+  _rng: RandomSource = Math.random,
 ) {
-  const charCount = Math.max(0, [...text.trim()].length);
-  const baseDelay =
-    plan.followUpDelayMs ??
-    (plan.behavior === 'BURST'
-      ? randomInt(900, 1_800, rng)
-      : randomInt(500, 1_000, rng));
-  const weightedDelay =
-    baseDelay +
-    Math.min(charCount * (plan.behavior === 'BURST' ? 22 : 12), 650);
-  return clamp(weightedDelay, 450, 5_400);
+  // 多气泡之间固定 1 秒间隔
+  return 1_000;
 }
 
 export function splitBurstReplyTexts(text: string) {
@@ -742,11 +715,11 @@ function resolveTypingConfig(input: {
   if (input.behavior === 'SILENT') {
     return {
       enabled: true,
-      msPerChar: 80,
-      speedMultiplier: 0.6 + input.rng() * 0.3,
-      minMs: 250,
-      maxMs: 1_200,
-      stickerMs: 180,
+      msPerChar: 60,
+      speedMultiplier: 0.4 + input.rng() * 0.2,
+      minMs: 0,
+      maxMs: 600,
+      stickerMs: 120,
     };
   }
 

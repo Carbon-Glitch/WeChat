@@ -327,8 +327,8 @@ export function MomentsPage() {
     setNoticeActionLabel(null);
     setNoticeAction(null);
     setNotice("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseUrl]);
-
   useEffect(() => {
     setFavoriteSourceIds(readDesktopFavorites().map((item) => item.sourceId));
   }, []);

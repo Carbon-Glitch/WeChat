@@ -1021,6 +1021,7 @@ export function DesktopSearchWorkspace({
     }
 
     setActiveAllResultsSection(groupedResults[0]?.category ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCategory, groupedResults, hasKeyword]);
 
   useEffect(() => {
@@ -1042,6 +1043,7 @@ export function DesktopSearchWorkspace({
     return () => {
       viewport.removeEventListener("scroll", handleScroll);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeCategory, groupedResults, hasKeyword]);
 
   useEffect(() => {

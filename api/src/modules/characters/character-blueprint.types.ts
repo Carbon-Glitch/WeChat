@@ -1,6 +1,18 @@
 import type { CharacterEntity } from './character.entity';
 import type { RealityLinkConfigValue } from '../real-world-sync/real-world-sync.types';
 
+export type CharacterSourceType =
+  | 'default_seed'
+  | 'preset_catalog'
+  | 'manual_admin'
+  | 'template_clone'
+  | 'ai_generated'
+  | 'need_generated'
+  | 'shake_generated'
+  | 'wechat_import'
+  | 'model_persona'
+  | 'eval_synthetic';
+
 export type CharacterBlueprintSourceTypeValue =
   | 'default_seed'
   | 'preset_catalog'
@@ -58,9 +70,12 @@ export interface CharacterBlueprintRecipeValue {
     socialStyle: string;
     taboos: string[];
     quirks: string[];
-    coreDirective: string;
-    basePrompt: string;
-    systemPrompt: string;
+    /** @deprecated 使用 prompting.coreLogic 替代 */
+    coreDirective?: string;
+    /** @deprecated 使用 prompting.scenePrompts.chat 替代 */
+    basePrompt?: string;
+    /** @deprecated 直接使用 prompting.coreLogic + scenePrompts */
+    systemPrompt?: string;
   };
   prompting: {
     coreLogic: string;

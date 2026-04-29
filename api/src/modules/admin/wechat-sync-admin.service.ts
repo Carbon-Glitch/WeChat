@@ -674,9 +674,7 @@ export class WechatSyncAdminService {
             `你和用户本来就在微信认识，说话要像已经熟悉的真人朋友。`,
           proactive: normalizeText(scenePrompts.proactive) || '',
         },
-        coreDirective: normalizeText(profile.coreDirective),
-        basePrompt,
-        systemPrompt: legacySystemPrompt,
+
         traits: {
           speechPatterns: normalizeStringList(traits.speechPatterns),
           catchphrases: normalizeStringList(traits.catchphrases),

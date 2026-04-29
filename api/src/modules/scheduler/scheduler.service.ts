@@ -1624,6 +1624,7 @@ export class SchedulerService {
           .createQueryBuilder('msg')
           .where('msg.conversationId IN (:...ids)', { ids: charConvIds })
           .andWhere('msg.createdAt > :since', { since })
+          .andWhere('msg.deletedAt IS NULL')
           .orderBy('msg.createdAt', 'ASC')
           .limit(200)
           .getMany();
@@ -1710,6 +1711,7 @@ export class SchedulerService {
                 .createQueryBuilder('msg')
                 .where('msg.conversationId IN (:...ids)', { ids: charConvIds })
                 .andWhere('msg.createdAt > :since', { since })
+                .andWhere('msg.deletedAt IS NULL')
                 .orderBy('msg.createdAt', 'ASC')
                 .limit(500)
                 .getMany()

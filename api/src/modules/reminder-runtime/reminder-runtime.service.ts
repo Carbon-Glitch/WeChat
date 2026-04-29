@@ -645,6 +645,7 @@ export class ReminderRuntimeService {
           characterId: REMINDER_CHARACTER_ID,
         })
         .andWhere('post.postedAt >= :startOfDay', { startOfDay })
+        .andWhere('post.deletedAt IS NULL')
         .getCount(),
     ]);
 

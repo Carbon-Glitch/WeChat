@@ -40,7 +40,6 @@ import { REMINDER_CHARACTER_ID } from '../characters/reminder-character';
 import { CharacterEntity } from '../characters/character.entity';
 import {
   materializeCharacterRuntimeProfile,
-  syncLegacyDailyStateProjection,
 } from '../characters/character-runtime-state';
 import { CharactersService } from '../characters/characters.service';
 import { EmotionalCouplingService } from '../ai/emotional-coupling.service';
@@ -983,8 +982,12 @@ export class ChatService {
     // Idempotency: deduplicate by clientMessageId
     const clientMessageId =
       'clientMessageId' in input ? input.clientMessageId : undefined;
+    let dedupeKey: string | undefined;
+    let skipUserMessageSave = false;
+    let userMsgEntity: MessageEntity;
+
     if (clientMessageId) {
-      const dedupeKey = `${convId}:${clientMessageId}`;
+      dedupeKey = `${convId}:${clientMessageId}`;
       const existing = this.clientMessageIdDedupe.get(dedupeKey);
       const now = Date.now();
       if (
@@ -999,9 +1002,14 @@ export class ChatService {
           this.logger.debug(
             `Deduplicated message ${clientMessageId} -> ${existing.messageId}`,
           );
-          return {
-            messages: [await this.serializeMessage(existingMsg)],
-          };
+          if (options?.skipAssistantReply) {
+            return {
+              messages: [await this.serializeMessage(existingMsg)],
+            };
+          }
+          // 非 skipAssistantReply：跳过保存，继续执行 AI 回复
+          skipUserMessageSave = true;
+          userMsgEntity = existingMsg;
         }
       }
       // Clean up expired entries periodically
@@ -1013,84 +1021,115 @@ export class ChatService {
     // Build conversation history BEFORE saving to DB, to avoid the message
     // being picked up by ensureConversationHistory and then pushed again.
     const history = await this.ensureConversationHistory(entity);
-    history.push({
-      role: 'user',
-      content: normalizedInput.promptText,
-      parts: normalizedInput.aiParts,
-    });
 
-    const userMsgEntity = this.msgRepo.create({
-      id: `msg_${Date.now()}`,
-      conversationId: convId,
-      senderType: 'user',
-      senderId: owner.id,
-      senderName: owner.username?.trim() || 'You',
-      type: normalizedInput.type,
-      text: normalizedInput.text,
-      attachmentKind: normalizedInput.attachment?.kind ?? null,
-      attachmentPayload: normalizedInput.attachment
-        ? JSON.stringify(normalizedInput.attachment)
-        : null,
-    });
-    await this.msgRepo.save(userMsgEntity);
-    if (clientMessageId) {
-      this.clientMessageIdDedupe.set(`${convId}:${clientMessageId}`, {
-        messageId: userMsgEntity.id,
-        createdAt: Date.now(),
+    let resolvedInput: NormalizedConversationInput;
+
+    if (skipUserMessageSave && userMsgEntity!) {
+      // 使用已保存的消息重建上下文，继续执行 AI 回复
+      const existingAttachment = userMsgEntity.attachmentPayload
+        ? (JSON.parse(userMsgEntity.attachmentPayload) as MessageAttachment)
+        : undefined;
+      resolvedInput = {
+        type: userMsgEntity.type as NormalizedConversationInput['type'],
+        text: userMsgEntity.text,
+        promptText: userMsgEntity.text,
+        aiParts: this.buildTextAiParts(userMsgEntity.text),
+        attachment: existingAttachment,
+      };
+      history.push({
+        role: 'user',
+        content: resolvedInput.promptText,
+        parts: resolvedInput.aiParts,
       });
-    }
-    await this.touchConversationActivity(
-      entity,
-      userMsgEntity.createdAt ?? new Date(),
-    );
+    } else {
+      history.push({
+        role: 'user',
+        content: normalizedInput.promptText,
+        parts: normalizedInput.aiParts,
+      });
 
-    const enrichedAttachment = normalizedInput.attachment
-      ? await this.mediaInsightJobs.ensureConversationMessageInsight({
-          conversationId: convId,
-          sourceMessageId: userMsgEntity.id,
-          sourceMessageCreatedAt: userMsgEntity.createdAt ?? new Date(),
-          attachment: normalizedInput.attachment,
-          characterId: entity.participants[0],
-        })
-      : undefined;
-    const resolvedInput = {
-      ...normalizedInput,
-      attachment: enrichedAttachment,
-      promptText: enrichedAttachment
-        ? this.buildMessagePromptText(normalizedInput.text, enrichedAttachment)
-        : normalizedInput.promptText,
-      aiParts: enrichedAttachment
-        ? this.buildAiParts(normalizedInput.text, enrichedAttachment)
-        : normalizedInput.aiParts,
-    };
-    if (resolvedInput.attachment) {
-      userMsgEntity.attachmentKind = resolvedInput.attachment.kind;
-      userMsgEntity.attachmentPayload = JSON.stringify(
-        resolvedInput.attachment,
+      userMsgEntity = this.msgRepo.create({
+        id: `msg_${Date.now()}`,
+        conversationId: convId,
+        senderType: 'user',
+        senderId: owner.id,
+        senderName: owner.username?.trim() || 'You',
+        type: normalizedInput.type,
+        text: normalizedInput.text,
+        attachmentKind: normalizedInput.attachment?.kind ?? null,
+        attachmentPayload: normalizedInput.attachment
+          ? JSON.stringify(normalizedInput.attachment)
+          : null,
+      });
+      await this.msgRepo.save(userMsgEntity);
+      if (dedupeKey) {
+        this.clientMessageIdDedupe.set(dedupeKey, {
+          messageId: userMsgEntity.id,
+          createdAt: Date.now(),
+        });
+      }
+      await this.touchConversationActivity(
+        entity,
+        userMsgEntity.createdAt ?? new Date(),
       );
+
+      const enrichedAttachment = normalizedInput.attachment
+        ? await this.mediaInsightJobs.ensureConversationMessageInsight({
+            conversationId: convId,
+            sourceMessageId: userMsgEntity.id,
+            sourceMessageCreatedAt: userMsgEntity.createdAt ?? new Date(),
+            attachment: normalizedInput.attachment,
+            characterId: entity.participants[0],
+          })
+        : undefined;
+      resolvedInput = {
+        ...normalizedInput,
+        attachment: enrichedAttachment,
+        promptText: enrichedAttachment
+          ? this.buildMessagePromptText(normalizedInput.text, enrichedAttachment)
+          : normalizedInput.promptText,
+        aiParts: enrichedAttachment
+          ? this.buildAiParts(normalizedInput.text, enrichedAttachment)
+          : normalizedInput.aiParts,
+      };
+      if (resolvedInput.attachment) {
+        userMsgEntity.attachmentKind = resolvedInput.attachment.kind;
+        userMsgEntity.attachmentPayload = JSON.stringify(
+          resolvedInput.attachment,
+        );
+      }
+
+      const userMsg = await this.serializeMessage(userMsgEntity);
+
+      const charId = entity.participants[0];
+      void this.cyberAvatar.captureSignal({
+        ownerId: owner.id,
+        signalType: 'direct_message',
+        sourceSurface: 'chat',
+        sourceEntityType: 'conversation_message',
+        sourceEntityId: userMsgEntity.id,
+        dedupeKey: `direct_message:${userMsgEntity.id}`,
+        summaryText: `单聊对 ${entity.title} 发送：${resolvedInput.promptText.slice(0, 120)}`,
+        payload: {
+          conversationId: convId,
+          conversationTitle: entity.title,
+          characterId: charId,
+          messageType: resolvedInput.type,
+          text: resolvedInput.promptText,
+        },
+        occurredAt: userMsgEntity.createdAt ?? new Date(),
+      });
+
+      if (options?.skipAssistantReply) {
+        this.conversationHistory.set(convId, history);
+        return {
+          messages: [userMsg],
+        };
+      }
     }
 
     const userMsg = await this.serializeMessage(userMsgEntity);
-
     const results: Message[] = [userMsg];
-    const charId = entity.participants[0];
-    void this.cyberAvatar.captureSignal({
-      ownerId: owner.id,
-      signalType: 'direct_message',
-      sourceSurface: 'chat',
-      sourceEntityType: 'conversation_message',
-      sourceEntityId: userMsgEntity.id,
-      dedupeKey: `direct_message:${userMsgEntity.id}`,
-      summaryText: `单聊对 ${entity.title} 发送：${resolvedInput.promptText.slice(0, 120)}`,
-      payload: {
-        conversationId: convId,
-        conversationTitle: entity.title,
-        characterId: charId,
-        messageType: resolvedInput.type,
-        text: resolvedInput.promptText,
-      },
-      occurredAt: userMsgEntity.createdAt ?? new Date(),
-    });
 
     if (options?.skipAssistantReply) {
       this.conversationHistory.set(convId, history);
@@ -1098,6 +1137,7 @@ export class ChatService {
         messages: results,
       };
     }
+
     const assistantResult = await this.finishDirectConversationTurn({
       conversationId: convId,
       entity,
@@ -1524,8 +1564,7 @@ export class ChatService {
         charEntity?.profile?.stateVector ?? effectiveProfile.stateVector,
       stateDelta: structuredReplyPlan?.stateDelta,
       deliveryCue: structuredReplyPlan?.deliveryCue,
-      dailyState:
-        charEntity?.profile?.dailyState ?? effectiveProfile.dailyState,
+      dailyState: effectiveProfile.dailyState,
       scene: 'chat',
       currentActivity: chatContext.currentActivity,
       replyText: replyTimingText,
@@ -1839,7 +1878,6 @@ export class ChatService {
       }
     }
 
-    syncLegacyDailyStateProjection(character);
     await this.characters.upsert(character);
   }
 

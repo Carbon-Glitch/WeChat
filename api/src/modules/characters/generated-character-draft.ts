@@ -368,8 +368,8 @@ export function buildRecipeFromRichCharacterDraft(
         draft.quirks.length > 0
           ? draft.quirks
           : ['说话会顺手把复杂问题压回最值得聊的一点'],
-      coreDirective: draft.coreLogic,
-      basePrompt: draft.coreLogic,
+      coreDirective: '',
+      basePrompt: '',
       systemPrompt: '',
     },
     prompting: {

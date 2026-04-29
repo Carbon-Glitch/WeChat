@@ -1,5 +1,6 @@
 import { Entity, PrimaryColumn, Column, DeleteDateColumn } from 'typeorm';
 import type { PersonalityProfile } from '../ai/ai.types';
+import type { CharacterSourceType } from './character-blueprint.types';
 
 @Entity('characters')
 export class CharacterEntity {
@@ -31,7 +32,7 @@ export class CharacterEntity {
   onlineMode: string;
 
   @Column({ default: 'manual_admin' })
-  sourceType: string;
+  sourceType: CharacterSourceType;
 
   @Column('text', { nullable: true })
   sourceKey?: string | null;

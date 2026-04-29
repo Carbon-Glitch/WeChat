@@ -97,6 +97,8 @@ type SharedAgentContext = {
 type BeatPlanAgentContext = SharedAgentContext & {
   systemPrompt: string;
   retryReason?: string;
+  /** 动态注入的 few-shot 示例，根据当前状态选择 */
+  fewShotExamples?: string;
 };
 
 @Injectable()
@@ -249,6 +251,12 @@ export class ChatTurnAgentService {
       characterId: input.profile.characterId,
       ownerTurnMessages: input.ownerTurnMessages,
       usageContext: input.usageContext,
+      fewShotExamples: this.buildFewShotExamples({
+        energy: input.profile.dailyState?.dailyEnergy,
+        mood: input.profile.dailyState?.dailyMood,
+        stage: input.profile.growthArc?.currentStage,
+        ownerTurnMessages: input.ownerTurnMessages,
+      }),
     };
     const sharedModelSettings = {
       temperature: input.temperature ?? 0.85,
@@ -306,6 +314,11 @@ export class ChatTurnAgentService {
             '所有 text beat 都应该尽量独立成立，但亲密关系下可以用自然的口语断句（如"就…""那个…"）。',
             '不要输出只剩逗号、顿号、连接词、铺垫词的机械分割——如果要停顿，用 pause beat 而不是把一句话硬拆成半截。',
             '严禁长段落、书面语、客服话术（ESSAY 除外）。',
+            'text beat 里严禁出现 "pause:"、"beat:"、"kind:"、"durationMs"、JSON 结构说明等内部元数据。text beat 只包含发给用户的纯文本。',
+            '<few_shot_examples>',
+            '不同状态的 beats JSON 示例（只参考格式，不要输出说明文字）：',
+            agentContext.fewShotExamples ?? '',
+            '</few_shot_examples>',
             `角色：${agentContext.profileName}；关系：${agentContext.relationship}。`,
             agentContext.relationshipStage
               ? `关系阶段：${agentContext.relationshipStage}。`
@@ -396,6 +409,72 @@ export class ChatTurnAgentService {
     throw new Error('Beat plan generation failed after retry');
   }
 
+  private buildFewShotExamples(input: {
+    energy?: number;
+    mood?: string;
+    stage?: string;
+    ownerTurnMessages: string[];
+  }): string {
+    const examples: string[] = [];
+
+    // 基础示例：每种 behavior 一个
+    examples.push(
+      '[状态：不想理人] behavior: IGNORE, beats: []',
+      '[状态：无语但不想晾着] behavior: SILENT, beats: [{kind:"text",text:"。"}]',
+      '[状态：简单回应] behavior: NORMAL, beats: [{kind:"text",text:"哈哈"}]',
+      '[状态：只发表情包] behavior: BURST, beats: [{kind:"sticker",mood:"happy",label:"笑死"},{kind:"sticker",mood:"playful",label:"坏笑"}]',
+      '[状态：只发图片] behavior: NORMAL, beats: [{kind:"image_generate",prompt:"自拍",caption:"给你看"}]',
+      '[状态：情绪爆发倾诉] behavior: ESSAY, beats: [{kind:"text",text:"今天真的太离谱了……"}]',
+      '[状态：真人有来有回] behavior: BURST, beats: [{kind:"text",text:"真的？"},{kind:"pause",durationMs:600,reason:"typing"},{kind:"text",text:"笑死我了"},{kind:"sticker",mood:"playful",label:"笑死"}]',
+    );
+
+    // 根据能量选择倾向示例
+    const energy = input.energy ?? 0.5;
+    if (energy < 0.3) {
+      examples.push(
+        '[状态：能量低，不想多说话] behavior: NORMAL, beats: [{kind:"text",text:"嗯"}] 或 behavior: IGNORE, beats: []',
+      );
+    } else if (energy > 0.8) {
+      examples.push(
+        '[状态：能量高，兴奋多话] behavior: BURST, beats: [{kind:"text",text:"我靠"},{kind:"pause",durationMs:400,reason:"typing"},{kind:"text",text:"这也太"},{kind:"pause",durationMs:300,reason:"typing"},{kind:"text",text:"绝了！！"}]',
+      );
+    }
+
+    // 根据情绪选择
+    const mood = input.mood?.toLowerCase() ?? '';
+    if (mood.includes('烦') || mood.includes('累') || mood.includes('angry') || mood.includes('tired')) {
+      examples.push(
+        '[状态：烦/累，敷衍回应] behavior: NORMAL, beats: [{kind:"text",text:"晚点说"}] 或 behavior: SILENT, beats: [{kind:"text",text:"…"}]',
+      );
+    } else if (mood.includes('开心') || mood.includes('兴奋') || mood.includes('happy') || mood.includes('excited')) {
+      examples.push(
+        '[状态：开心，表情包轰炸] behavior: BURST, beats: [{kind:"sticker",mood:"happy",label:"笑死"},{kind:"sticker",mood:"happy",label:"笑死"},{kind:"sticker",mood:"playful",label:"坏笑"}]',
+      );
+    }
+
+    // 根据关系阶段
+    const stage = input.stage ?? 'acquaintance';
+    if (stage === 'intimate' || stage === 'close') {
+      examples.push(
+        '[状态：亲密关系，碎片式对话] behavior: BURST, beats: [{kind:"text",text:"就…"},{kind:"pause",durationMs:800,reason:"hesitating"},{kind:"text",text:"那个"},{kind:"pause",durationMs:500,reason:"typing"},{kind:"text",text:"你懂的"}]',
+      );
+    } else if (stage === 'stranger') {
+      examples.push(
+        '[状态：陌生人，礼貌简洁] behavior: NORMAL, beats: [{kind:"text",text:"好的，谢谢。"}]',
+      );
+    }
+
+    // 检测用户是否发了图片/照片
+    const lastMessage = input.ownerTurnMessages[input.ownerTurnMessages.length - 1] ?? '';
+    if (/\[图片\]|\[photo\]|image|pic|照片|图|jpg|png/i.test(lastMessage)) {
+      examples.push(
+        '[状态：对方发了照片，回一张] behavior: NORMAL, beats: [{kind:"image_generate",prompt:"回应对方的照片",caption:"哈哈"}]',
+      );
+    }
+
+    return examples.join('\n');
+  }
+
   private createBubbleNaturalnessGuardrail(
     client: OpenAI,
     model: string,
@@ -403,14 +482,110 @@ export class ChatTurnAgentService {
     return {
       name: 'bubble_naturalness_guardrail',
       execute: async ({ agentOutput, context }) => {
+        const beats = agentOutput.beats ?? [];
+        const textBeats = beats.filter(
+          (beat): beat is Extract<StructuredReplyBeat, { kind: 'text' }> =>
+            beat.kind === 'text',
+        );
         const textMessages =
-          agentOutput.beats
-            ?.filter(
-              (beat): beat is Extract<StructuredReplyBeat, { kind: 'text' }> =>
-                beat.kind === 'text',
-            )
+          textBeats
             .map((beat) => beat.text.trim())
             .filter(Boolean) ?? agentOutput.messages;
+
+        // === 程序化 text beat 内容检查 ===
+        const forbiddenPatterns = /pause:|beat:|kind:|durationMs|behavior:|\\{\\"|\\[\\{|\\}\\]/i;
+        const leakedInternalText = textBeats.findIndex(
+          (beat) => forbiddenPatterns.test(beat.text),
+        );
+        if (leakedInternalText >= 0) {
+          return {
+            tripwireTriggered: true,
+            outputInfo: {
+              isNatural: false,
+              problematicIndexes: [leakedInternalText],
+              rationale: 'text_beat_contains_internal_metadata_like_pause_or_json',
+              recommendation: 'retry_with_fewer_bubbles',
+            },
+          };
+        }
+
+        // === 程序化 behavior-beats 一致性检查（零成本） ===
+        const behavior = agentOutput.behavior ?? 'NORMAL';
+        const nonPauseBeats = beats.filter((b) => b.kind !== 'pause' && b.kind !== 'think');
+
+        // IGNORE 必须空
+        if (behavior === 'IGNORE' && nonPauseBeats.length > 0) {
+          return {
+            tripwireTriggered: true,
+            outputInfo: {
+              isNatural: false,
+              problematicIndexes: [],
+              rationale: 'IGNORE_behavior_must_have_empty_beats',
+              recommendation: 'retry_with_fewer_bubbles',
+            },
+          };
+        }
+
+        // SILENT 只能有一个 "." / "…" / " "
+        if (behavior === 'SILENT') {
+          const validSilent = nonPauseBeats.length === 1 &&
+            nonPauseBeats[0]?.kind === 'text' &&
+            /^[。.…\s]+$/.test((nonPauseBeats[0] as any).text?.trim() ?? '');
+          if (!validSilent) {
+            return {
+              tripwireTriggered: true,
+              outputInfo: {
+                isNatural: false,
+                problematicIndexes: [],
+                rationale: 'SILENT_behavior_must_have_single_punctuation_beat',
+                recommendation: 'retry_with_fewer_bubbles',
+              },
+            };
+          }
+        }
+
+        // NORMAL 最多2个非停顿动作
+        if (behavior === 'NORMAL' && nonPauseBeats.length > 2) {
+          return {
+            tripwireTriggered: true,
+            outputInfo: {
+              isNatural: false,
+              problematicIndexes: [],
+              rationale: 'NORMAL_behavior_should_not_have_more_than_2_actions',
+              recommendation: 'retry_with_fewer_bubbles',
+            },
+          };
+        }
+
+        // BURST 至少2个非停顿动作，否则浪费
+        if (behavior === 'BURST' && nonPauseBeats.length < 2) {
+          return {
+            tripwireTriggered: true,
+            outputInfo: {
+              isNatural: false,
+              problematicIndexes: [],
+              rationale: 'BURST_behavior_needs_at_least_2_actions',
+              recommendation: 'retry_with_fewer_bubbles',
+            },
+          };
+        }
+
+        // 纯表情包/图片应该用 BURST
+        const onlyMedia = nonPauseBeats.length > 0 && nonPauseBeats.every(
+          (b) => b.kind === 'sticker' || b.kind === 'image_generate',
+        );
+        if (onlyMedia && behavior !== 'BURST' && nonPauseBeats.length >= 2) {
+          return {
+            tripwireTriggered: true,
+            outputInfo: {
+              isNatural: false,
+              problematicIndexes: [],
+              rationale: 'pure_media_should_use_BURST_behavior',
+              recommendation: 'retry_with_fewer_bubbles',
+            },
+          };
+        }
+
         if (!textMessages.length) {
           return {
             tripwireTriggered: false,

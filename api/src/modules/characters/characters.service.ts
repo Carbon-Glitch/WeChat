@@ -12,7 +12,6 @@ import { applyPersistentNaturalDialogueProfile } from '../ai/prompt-naturalness'
 import { buildDefaultPersonalityExtensions } from '../ai/npc-state-vector';
 import {
   materializeCharacterRuntimeProfile,
-  syncLegacyDailyStateProjection,
 } from './character-runtime-state';
 import { ConversationEntity } from '../chat/conversation.entity';
 import { MessageEntity } from '../chat/message.entity';
@@ -134,7 +133,6 @@ export class CharactersService implements OnModuleInit {
     const runtimeProfile = materializeCharacterRuntimeProfile(character);
     if (runtimeProfile) {
       character.profile = runtimeProfile;
-      syncLegacyDailyStateProjection(character);
     }
     await this.repo.save(character);
   }

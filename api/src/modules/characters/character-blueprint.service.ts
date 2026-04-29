@@ -1291,9 +1291,6 @@ export class CharacterBlueprintService {
           ]),
         ),
       },
-      coreDirective: (recipe.tone.coreDirective ?? '').trim(),
-      basePrompt: recipe.tone.basePrompt.trim(),
-      systemPrompt: recipe.tone.systemPrompt.trim(),
       memorySummary: recipe.memorySeed.memorySummary.trim(),
       traits: {
         speechPatterns: recipe.tone.speechPatterns
@@ -1336,7 +1333,9 @@ export class CharacterBlueprintService {
       },
       memory: {
         coreMemory: recipe.memorySeed.coreMemory.trim(),
-        recentSummary: recipe.memorySeed.recentSummarySeed.trim(),
+        recentSummary:
+          recipe.memorySeed.recentSummarySeed.trim() ||
+          recipe.memorySeed.memorySummary.trim(),
         forgettingCurve: Math.min(
           Math.max(Math.round(recipe.memorySeed.forgettingCurve), 0),
           100,

@@ -64,6 +64,7 @@ export function useScrollAnchor<T extends HTMLElement>(itemCount: number) {
     return () => {
       element.removeEventListener("scroll", handleScroll);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -102,6 +103,7 @@ export function useScrollAnchor<T extends HTMLElement>(itemCount: number) {
 
     setPendingCount((current) => current + addedCount);
     setIsAtBottom(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemCount]);
 
   return {

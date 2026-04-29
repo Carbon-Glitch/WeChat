@@ -204,7 +204,24 @@ export function clonePersonalityProfile(
     reasoningConfig: profile.reasoningConfig
       ? { ...profile.reasoningConfig }
       : undefined,
-    memory: profile.memory ? { ...profile.memory } : undefined,
+    memory: profile.memory
+      ? {
+          ...profile.memory,
+          // Runtime migration: copy legacy memorySummary into memory.recentSummary
+          // if recentSummary is empty. This allows read-side to use memory.recentSummary
+          // as the single source of truth while keeping backward compatibility.
+          recentSummary:
+            profile.memory.recentSummary?.trim() ||
+            profile.memorySummary?.trim() ||
+            '',
+        }
+      : profile.memorySummary?.trim()
+        ? {
+            coreMemory: profile.memorySummary.trim(),
+            recentSummary: profile.memorySummary.trim(),
+            forgettingCurve: 70,
+          }
+        : undefined,
     realWorldContext: profile.realWorldContext
       ? {
           ...profile.realWorldContext,
@@ -348,27 +365,4 @@ export function materializeCharacterRuntimeProfile(
   return profile;
 }
 
-export function syncLegacyDailyStateProjection(
-  character: Pick<
-    CharacterEntity,
-    | 'dailyMood'
-    | 'dailyEnergy'
-    | 'sleepQualityLastNight'
-    | 'dailyStateGeneratedAt'
-    | 'profile'
-  >,
-) {
-  const dailyState = character.profile?.dailyState;
-  if (!dailyState) {
-    return;
-  }
 
-  character.dailyMood = moodLabelToScore(dailyState.dailyMood);
-  character.dailyEnergy = Math.round(clamp(dailyState.dailyEnergy, 0, 1) * 100);
-  character.sleepQualityLastNight = Math.round(
-    clamp(dailyState.sleepQuality, 0, 1) * 100,
-  );
-  character.dailyStateGeneratedAt = dailyState.updatedAt
-    ? new Date(dailyState.updatedAt)
-    : new Date();
-}
