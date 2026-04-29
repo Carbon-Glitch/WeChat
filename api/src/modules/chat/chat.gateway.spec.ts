@@ -232,6 +232,73 @@ describe('ChatGateway delivery orchestration', () => {
     expect(emittedTexts).toEqual(['第一条', '第二条', '第三条']);
   });
 
+  it('sends structured proactive burst messages through the same timeline order', async () => {
+    jest.useFakeTimers();
+
+    const emittedTexts: string[] = [];
+    const server = {
+      to: jest.fn().mockImplementation(() => ({
+        emit: (event: string, payload?: Message) => {
+          if (event === 'new_message' && payload?.senderType === 'character') {
+            emittedTexts.push(payload.text);
+          }
+        },
+      })),
+    };
+    const chatService = {
+      saveProactiveMessage: jest
+        .fn()
+        .mockImplementation(
+          (
+            conversationId: string,
+            characterId: string,
+            characterName: string,
+            text: string,
+          ) =>
+            createReplyMessage({
+              id: `msg_${text}`,
+              conversationId,
+              senderId: characterId,
+              senderName: characterName,
+              type: 'proactive',
+              text,
+            }),
+        ),
+    } satisfies Partial<ChatService>;
+    const gateway = new ChatGateway(
+      chatService as unknown as ChatService,
+      {} as never,
+    );
+    gateway.server = server as never;
+
+    const promise = gateway.sendStructuredProactiveMessages({
+      conversationId: 'conv_1',
+      characterId: 'char_1',
+      characterName: '小隐',
+      messages: ['第一句', '第二句', '第三句'],
+      deliveryPlan: {
+        behavior: 'BURST',
+        emitReadReceipt: true,
+        readDelayMs: 5,
+        typingDurationMs: 0,
+        typing: {
+          enabled: true,
+          msPerChar: 1,
+          speedMultiplier: 1,
+          minMs: 1,
+          maxMs: 1,
+          stickerMs: 1,
+        },
+        followUpDelayMs: 1,
+      },
+    });
+
+    await jest.runAllTimersAsync();
+    await promise;
+
+    expect(emittedTexts).toEqual(['第一句', '第二句', '第三句']);
+  });
+
   it('buffers consecutive user texts into one owner turn before replying', async () => {
     jest.useFakeTimers();
     jest.spyOn(Math, 'random').mockReturnValue(0);

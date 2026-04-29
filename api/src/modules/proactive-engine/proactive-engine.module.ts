@@ -10,6 +10,7 @@ import { UrgeEvaluationService } from './urge-evaluation.service';
 import { ProactiveMessageGeneratorService } from './proactive-message-generator.service';
 import { ProactiveTriggerLogEntity } from './proactive-trigger-log.entity';
 import { ConversationEntity } from '../chat/conversation.entity';
+import { FriendshipOnboardingService } from './friendship-onboarding.service';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { ConversationEntity } from '../chat/conversation.entity';
     ProactiveCandidatePoolService,
     UrgeEvaluationService,
     ProactiveMessageGeneratorService,
+    FriendshipOnboardingService,
   ],
   exports: [ProactiveEngineService, ProactiveCandidatePoolService],
 })

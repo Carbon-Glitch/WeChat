@@ -7,12 +7,19 @@ import { CharacterEntity } from '../characters/character.entity';
 import { CharactersService } from '../characters/characters.service';
 import { materializeCharacterRuntimeProfile } from '../characters/character-runtime-state';
 import { ConversationEntity } from '../chat/conversation.entity';
-import { ConversationSemanticRecallService, cosineSimilarity } from '../chat/conversation-semantic-recall.service';
+import {
+  ConversationSemanticRecallService,
+  cosineSimilarity,
+} from '../chat/conversation-semantic-recall.service';
 import { CharacterSemanticMemoryService } from '../ai/character-semantic-memory.service';
 import { UrgeEvaluationService } from './urge-evaluation.service';
 import { ProactiveMessageGeneratorService } from './proactive-message-generator.service';
 import { ProactiveCandidatePoolService } from './proactive-candidate-pool.service';
 import { ProactiveTriggerLogEntity } from './proactive-trigger-log.entity';
+import {
+  buildStructuredProactiveDeliveryPlan,
+  normalizeStructuredProactiveMessages,
+} from './proactive-delivery';
 
 /**
  * Proactive Engine Service (Optimized)
@@ -31,7 +38,9 @@ interface EvaluatedCandidate {
   urgeResult: {
     scores: import('./urge-evaluation.service').UrgeScores;
     maxScore: number;
-    winningDimension: keyof import('./urge-evaluation.service').UrgeScores | null;
+    winningDimension:
+      | keyof import('./urge-evaluation.service').UrgeScores
+      | null;
     threshold: number;
     shouldTrigger: boolean;
   };
@@ -73,7 +82,9 @@ export class ProactiveEngineService {
     const pool = await this.candidatePool.getCandidates(allChars);
 
     if (pool.hourlyCapReached) {
-      this.logger.debug(`全局每小时上限已达 (${pool.hourlyCount}/${2})，跳过本轮`);
+      this.logger.debug(
+        `全局每小时上限已达 (${pool.hourlyCount}/${2})，跳过本轮`,
+      );
       return { evaluated: 0, triggered: 0, details: [] };
     }
 
@@ -208,7 +219,11 @@ export class ProactiveEngineService {
 
       if (winners.length === 0) {
         // 如果 embedding 都不相关，fallback 到 urge score 最高的 1 个
-        return [candidates.sort((a, b) => b.urgeResult.maxScore - a.urgeResult.maxScore)[0]];
+        return [
+          candidates.sort(
+            (a, b) => b.urgeResult.maxScore - a.urgeResult.maxScore,
+          )[0],
+        ];
       }
 
       return winners;
@@ -224,7 +239,19 @@ export class ProactiveEngineService {
     const now = new Date();
     const hour = now.getHours();
     const timeOfDay =
-      hour < 6 ? '深夜' : hour < 9 ? '早晨' : hour < 12 ? '上午' : hour < 14 ? '中午' : hour < 18 ? '下午' : hour < 22 ? '晚上' : '深夜';
+      hour < 6
+        ? '深夜'
+        : hour < 9
+          ? '早晨'
+          : hour < 12
+            ? '上午'
+            : hour < 14
+              ? '中午'
+              : hour < 18
+                ? '下午'
+                : hour < 22
+                  ? '晚上'
+                  : '深夜';
 
     return `当前时间：${timeOfDay}。用户可能正在做什么？什么话题最相关？`;
   }
@@ -237,7 +264,8 @@ export class ProactiveEngineService {
       informationSharing: '有有趣内容想分享',
       identityVerification: '想确认自己在对方心里的位置',
     };
-    const dimLabel = dimLabels[c.urgeResult.winningDimension ?? ''] ?? '想联系用户';
+    const dimLabel =
+      dimLabels[c.urgeResult.winningDimension ?? ''] ?? '想联系用户';
     const hoursSince = c.lastContactAt
       ? Math.round((Date.now() - c.lastContactAt.getTime()) / (1000 * 60 * 60))
       : '很久';
@@ -258,9 +286,12 @@ export class ProactiveEngineService {
     }
 
     const threadContext =
-      await this.chatService.getDirectThreadContextForCharacter(winner.character.id, {
-        historyLimit: 10,
-      });
+      await this.chatService.getDirectThreadContextForCharacter(
+        winner.character.id,
+        {
+          historyLimit: 10,
+        },
+      );
 
     const messageResult = await this.messageGenerator.generate({
       profile: winner.profile!,
@@ -283,12 +314,28 @@ export class ProactiveEngineService {
       visibleCutoff: threadContext.visibleCutoff,
     });
 
-    await this.chatGateway.sendProactiveMessage(
-      winner.convId,
-      winner.character.id,
-      winner.character.name,
-      messageResult.result.text,
-    );
+    const messages = normalizeStructuredProactiveMessages({
+      result: messageResult.result,
+      maxMessages: 3,
+    });
+    if (messages.length === 0) {
+      return false;
+    }
+
+    const deliveryPlan = buildStructuredProactiveDeliveryPlan({
+      character: winner.character,
+      profile: winner.profile!,
+      result: messageResult.result,
+      messages,
+    });
+
+    await this.chatGateway.sendStructuredProactiveMessages({
+      conversationId: winner.convId,
+      characterId: winner.character.id,
+      characterName: winner.character.name,
+      messages,
+      deliveryPlan,
+    });
 
     await this.logRepo.save({
       characterId: winner.character.id,
@@ -298,7 +345,7 @@ export class ProactiveEngineService {
       urgeScores: winner.urgeResult.scores,
       maxScore: winner.urgeResult.maxScore,
       threshold: winner.urgeResult.threshold,
-      messageText: messageResult.result.text,
+      messageText: messages.join('\n'),
       tokensUsed: messageResult.result.tokensUsed,
       model: messageResult.result.model,
     });

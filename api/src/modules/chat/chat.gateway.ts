@@ -26,6 +26,7 @@ import type {
 import {
   planChatReplyDelivery,
   runChatDeliveryTimeline,
+  type ChatReplyDeliveryPlan,
 } from './chat-orchestration';
 
 type SendMessagePayload =
@@ -308,6 +309,57 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     );
     this.emitThreadMessage(convId, message);
     return message;
+  }
+
+  async sendStructuredProactiveMessages(input: {
+    conversationId: string;
+    characterId: string;
+    characterName: string;
+    messages: string[];
+    deliveryPlan?: ChatReplyDeliveryPlan;
+  }) {
+    const normalizedMessages = input.messages
+      .map((message) => message.trim())
+      .filter(Boolean);
+    if (normalizedMessages.length === 0) {
+      return [];
+    }
+
+    const deliveryPlan =
+      input.deliveryPlan ??
+      planChatReplyDelivery({
+        context: {
+          behavior: normalizedMessages.length > 1 ? 'BURST' : 'NORMAL',
+          replyText: normalizedMessages.join(' '),
+        },
+      });
+    const savedMessages: Message[] = [];
+    await runChatDeliveryTimeline({
+      plan: deliveryPlan,
+      messages: normalizedMessages.map((text) => ({
+        type: 'text' as const,
+        text,
+      })),
+      onReadReceipt: () => Promise.resolve(),
+      onTypingStart: (stage) => {
+        this.emitTypingStart(input.conversationId, input.characterId, stage);
+      },
+      onTypingStop: (stage) => {
+        this.emitTypingStop(input.conversationId, input.characterId, stage);
+      },
+      onMessage: async (message) => {
+        const savedMessage = await this.chatService.saveProactiveMessage(
+          input.conversationId,
+          input.characterId,
+          input.characterName,
+          message.text ?? '',
+        );
+        savedMessages.push(savedMessage);
+        this.emitThreadMessage(input.conversationId, savedMessage);
+      },
+      sleep: (durationMs) => this.sleep(durationMs),
+    });
+    return savedMessages;
   }
 
   async sendProactiveAttachmentMessage(

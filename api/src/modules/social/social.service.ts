@@ -56,9 +56,7 @@ export class SocialService {
       const characters = await this.characterRepo.findBy({
         id: In(characterIds),
       });
-      const characterMap = new Map(
-        characters.map((c) => [c.id, c]),
-      );
+      const characterMap = new Map(characters.map((c) => [c.id, c]));
       for (const request of requests) {
         const char = characterMap.get(request.characterId);
         if (char) {
@@ -100,6 +98,10 @@ export class SocialService {
         characterId: req.characterId,
         ownerId: owner.id,
         acceptedAt: new Date(),
+        characterName: req.characterName,
+        triggerScene: req.triggerScene ?? null,
+        requestGreeting: req.greeting ?? null,
+        initiator: 'character',
       });
       await this.cyberAvatar.captureSignal({
         ownerId: owner.id,
@@ -511,6 +513,10 @@ export class SocialService {
         characterId: char.id,
         ownerId: owner.id,
         acceptedAt: new Date(),
+        characterName: existing.characterName,
+        triggerScene: existing.triggerScene ?? null,
+        requestGreeting: existing.greeting ?? null,
+        initiator: 'character',
       });
       await this.cyberAvatar.captureSignal({
         ownerId: owner.id,
@@ -558,6 +564,10 @@ export class SocialService {
         characterId: char.id,
         ownerId: owner.id,
         acceptedAt: new Date(),
+        characterName: char.name,
+        triggerScene: req.triggerScene ?? null,
+        requestGreeting: req.greeting ?? null,
+        initiator: options?.initiator === 'system' ? 'system' : 'user',
       });
       await this.cyberAvatar.captureSignal({
         ownerId: owner.id,
