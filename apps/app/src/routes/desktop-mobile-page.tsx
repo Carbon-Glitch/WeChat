@@ -93,7 +93,7 @@ import {
   type GroupInviteDeliveryRecord,
   type GroupInviteReopenRecord,
 } from "../lib/group-invite-delivery";
-import { translateRuntimeMessage, useAppLocale } from "@yinjie/i18n";
+import { translateRuntimeMessage } from "@yinjie/i18n";
 import { useAppRuntimeConfig } from "../runtime/runtime-config-store";
 import { useWorldOwnerStore } from "../store/world-owner-store";
 
@@ -192,7 +192,6 @@ function getQuickEntries(): QuickEntry[] {
 }
 
 export function DesktopMobilePage() {
-  const { locale } = useAppLocale();
   const isDesktopLayout = useDesktopLayout();
   const navigate = useNavigate();
   const runtimeConfig = useAppRuntimeConfig();
@@ -201,9 +200,9 @@ export function DesktopMobilePage() {
   const hash = useRouterState({ select: (state) => state.location.hash });
   const mobileHandoffCategoryMeta = useMemo(
     () => getMobileHandoffCategoryMeta(),
-    [locale],
+    [],
   );
-  const quickEntries = useMemo(() => getQuickEntries(), [locale]);
+  const quickEntries = useMemo(() => getQuickEntries(), []);
   const defaultOwnerName = t(msg`世界主人`);
   const defaultOwnerSignature = t(msg`这台桌面端正在承接你的世界。`);
   const ownerName = useWorldOwnerStore((state) => state.username);

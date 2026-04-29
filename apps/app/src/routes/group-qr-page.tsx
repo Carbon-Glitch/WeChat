@@ -64,7 +64,7 @@ import {
 } from "../runtime/mobile-share-surface";
 import { useAppRuntimeConfig } from "../runtime/runtime-config-store";
 import { emitChatMessage, joinConversationRoom } from "../lib/socket";
-import { translateRuntimeMessage, useAppLocale } from "@yinjie/i18n";
+import { translateRuntimeMessage } from "@yinjie/i18n";
 
 const t = translateRuntimeMessage;
 
@@ -101,7 +101,6 @@ export function GroupQrPage() {
   const { groupId } = useParams({ from: "/group/$groupId/qr" });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { locale } = useAppLocale();
   const runtimeConfig = useAppRuntimeConfig();
   const nativeDesktopGroupInvite = runtimeConfig.appPlatform === "desktop";
   const baseUrl = runtimeConfig.apiBaseUrl;
@@ -231,7 +230,7 @@ export function GroupQrPage() {
       t(msg`群链接：${inviteLink}`),
       t(msg`邀请码：${inviteCode}`),
     ].join("\n");
-  }, [groupDisplayName, inviteCode, inviteLink, locale]);
+  }, [groupDisplayName, inviteCode, inviteLink]);
   const qrSvgMarkup = useMemo(
     () =>
       buildInviteMatrixSvg({
@@ -244,7 +243,6 @@ export function GroupQrPage() {
       defaultGroupInviteLabel,
       groupQuery.data?.name,
       inviteCode,
-      locale,
       membersQuery.data?.length,
     ],
   );
@@ -294,7 +292,7 @@ export function GroupQrPage() {
         t(msg`群链接：${inviteLink}`),
         t(msg`邀请码：${inviteCode}`),
       ].join(" "),
-    [groupDisplayName, inviteCode, inviteLink, locale],
+    [groupDisplayName, inviteCode, inviteLink],
   );
   const currentReturnSource = useMemo(() => {
     const params = new URLSearchParams(search);
@@ -587,7 +585,7 @@ export function GroupQrPage() {
             msg`处理完 ${topPendingReturnConversation.conversation.title} 后，这轮可立即补发会话会先减少一条，刚处理的目标会进入短暂冷却等待回流。`,
           ),
     };
-  }, [locale, pendingReturnOverview, topPendingReturnConversation]);
+  }, [pendingReturnOverview, topPendingReturnConversation]);
   const fallbackPendingReturnExpectedOutcome = useMemo(() => {
     if (!fallbackPendingReturnConversation) {
       return null;
@@ -615,7 +613,7 @@ export function GroupQrPage() {
             msg`如果先改做 ${fallbackPendingReturnConversation.conversation.title}，可立即补发会话同样会减少一条，但主推荐仍会保留在前面等待处理。`,
           ),
     };
-  }, [fallbackPendingReturnConversation, locale, pendingReturnOverview]);
+  }, [fallbackPendingReturnConversation, pendingReturnOverview]);
 
   useEffect(() => {
     if (nativeDesktopGroupInvite) {

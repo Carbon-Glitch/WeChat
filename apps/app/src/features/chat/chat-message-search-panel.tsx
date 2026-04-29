@@ -14,7 +14,6 @@ import {
   formatDateTime,
   getYesterdayLabel,
   translateRuntimeMessage,
-  useAppLocale,
 } from "@yinjie/i18n";
 import { ChatDetailsSection } from "../chat-details/chat-details-section";
 import { ChatDetailsShell } from "../chat-details/chat-details-shell";
@@ -158,7 +157,6 @@ export function ChatMessageSearchPanel({
   onOpenMessage,
   onRetry,
 }: ChatMessageSearchPanelProps) {
-  const { locale } = useAppLocale();
   const [keyword, setKeyword] = useState("");
   const [activeCategory, setActiveCategory] = useState<SearchCategoryId>("all");
   const [senderFilter, setSenderFilter] = useState("all");
@@ -168,12 +166,12 @@ export function ChatMessageSearchPanel({
   const [specificDate, setSpecificDate] = useState("");
   const localMessageActionState = useLocalChatMessageActionState();
   const { reminders } = useMessageReminders();
-  const searchDateFilters = useMemo(() => getSearchDateFilters(), [locale]);
+  const searchDateFilters = useMemo(() => getSearchDateFilters(), []);
   const searchMessageTypeFilters = useMemo(
     () => getSearchMessageTypeFilters(),
-    [locale],
+    [],
   );
-  const searchCategories = useMemo(() => getSearchCategories(), [locale]);
+  const searchCategories = useMemo(() => getSearchCategories(), []);
   const unknownSenderLabel = t(msg`消息`);
   const reminderMap = useMemo(
     () => new Map(reminders.map((item) => [item.messageId, item])),
@@ -192,7 +190,7 @@ export function ChatMessageSearchPanel({
         .map((message) =>
           buildIndexedSearchMessage(message, reminderMap.get(message.id)),
         ),
-    [localMessageActionState, locale, messages, reminderMap],
+    [localMessageActionState, messages, reminderMap],
   );
 
   const matchedMessages = useMemo(() => {
@@ -308,7 +306,7 @@ export function ChatMessageSearchPanel({
   );
   const resultSections = useMemo(
     () => buildSearchResultSections(visibleResults),
-    [locale, visibleResults],
+    [visibleResults],
   );
   const reminderCount = indexedMessages.filter((item) =>
     Boolean(item.reminderAt),

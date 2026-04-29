@@ -11,7 +11,7 @@ import {
   type StickerAttachment,
 } from "@yinjie/contracts";
 import { Loader2, Plus, Search, Trash2, X } from "lucide-react";
-import { translateRuntimeMessage, useAppLocale } from "@yinjie/i18n";
+import { translateRuntimeMessage } from "@yinjie/i18n";
 import { prepareCustomStickerUpload } from "./prepare-custom-sticker-upload";
 import { removeRecentSticker, type RecentStickerItem } from "./recent-stickers";
 
@@ -69,7 +69,6 @@ export function StickerPanel({
   onSelect,
   onError,
 }: StickerPanelProps) {
-  const { locale } = useAppLocale();
   const isMobile = variant === "mobile";
   const [keyword, setKeyword] = useState("");
   const [searchKeyword, setSearchKeyword] = useState("");
@@ -360,7 +359,6 @@ export function StickerPanel({
   }, [
     catalog.builtinPacks,
     catalog.customStickers,
-    locale,
     recentStickerEntries,
     searchKeyword,
     searching,
@@ -489,7 +487,6 @@ export function StickerPanel({
     catalog.maxCustomStickerCount,
     customSlotsRemaining,
     focusedManageSticker,
-    locale,
     manageableCustomItems.length,
   ]);
   const highlightedSearchItem = useMemo(() => {
@@ -584,7 +581,6 @@ export function StickerPanel({
       customStickers,
       featuredStickers,
       isMobile,
-      locale,
       recentStickers,
     ],
   );

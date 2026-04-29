@@ -43,7 +43,7 @@ import { revealSavedFile } from "../runtime/reveal-saved-file";
 import { saveGeneratedFile } from "../runtime/save-generated-file";
 import { useAppRuntimeConfig } from "../runtime/runtime-config-store";
 import { useWorldOwnerStore } from "../store/world-owner-store";
-import { translateRuntimeMessage, useAppLocale } from "@yinjie/i18n";
+import { translateRuntimeMessage } from "@yinjie/i18n";
 
 const categoryOptionConfigs: Array<{
   id: DesktopFeedbackCategory;
@@ -108,7 +108,6 @@ function areDesktopFeedbackHistoriesEqual(
 
 export function DesktopFeedbackPage() {
   const t = translateRuntimeMessage;
-  const { locale } = useAppLocale();
   const isDesktopLayout = useDesktopLayout();
   const runtimeConfig = useAppRuntimeConfig();
   const nativeDesktopFeedback = runtimeConfig.appPlatform === "desktop";
@@ -127,7 +126,7 @@ export function DesktopFeedbackPage() {
         label: t(item.label),
         description: t(item.description),
       })),
-    [locale, t],
+    [t],
   );
   const priorityOptions = useMemo(
     () =>
@@ -135,7 +134,7 @@ export function DesktopFeedbackPage() {
         ...item,
         label: t(item.label),
       })),
-    [locale, t],
+    [t],
   );
   const [draft, setDraft] = useState<DesktopFeedbackDraft>(() =>
     readDesktopFeedbackDraft(),
@@ -271,7 +270,7 @@ export function DesktopFeedbackPage() {
       t(msg`世界主人 ${status.worldSurface.ownerCount}/1`),
       t(msg`模式 ${status.appMode}`),
     ].join(" · ");
-  }, [draft.includeSystemSnapshot, locale, systemStatusQuery.data, t]);
+  }, [draft.includeSystemSnapshot, systemStatusQuery.data, t]);
 
   const recentCount = history.length;
   const highPriorityCount = history.filter(
