@@ -258,10 +258,7 @@ async function buildDesktopAddFriendRouteHashOnDemand(input: {
   return buildDesktopAddFriendRouteHash(input);
 }
 
-async function buildDesktopNoteWindowRouteHashOnDemand(_input: {
-  noteId: string;
-  returnTo?: string;
-}) {
+async function buildDesktopNoteWindowRouteHashOnDemand() {
   return "";
 }
 

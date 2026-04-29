@@ -28,7 +28,6 @@ import {
 import { useMessageReminders } from "../features/chat/use-message-reminders";
 import { DesktopUtilityShell } from "../features/desktop/desktop-utility-shell";
 import { useDesktopLayout } from "../features/shell/use-desktop-layout";
-import { sanitizeDisplayedChatText } from "../lib/chat-text";
 import {
   getConversationThreadLabel,
   getConversationThreadType,

@@ -1,4 +1,5 @@
 import type { CharacterBlueprintRecipeValue } from '../characters/character-blueprint.types';
+import { DEFAULT_RICH_CHARACTER_GENERATION_PROMPT_TEMPLATE } from '../characters/generated-character-draft';
 
 export const SHAKE_DISCOVERY_CONFIG_KEY = 'shake_discovery_config';
 export const SHAKE_DISCOVERY_SESSIONS_KEY = 'shake_discovery_sessions';
@@ -175,58 +176,5 @@ export const DEFAULT_SHAKE_DISCOVERY_CONFIG: ShakeDiscoveryConfig = {
     }
   ]
 }`,
-  roleGenerationPrompt: `你是隐界的角色设计师。请根据这次摇一摇选中的相遇方向，生成一个“用户看见会觉得合理、愿意决定是否添加”的完整角色草稿。
-
-选中方向：
-{{selectedDirection}}
-
-用户画像：
-{{cyberAvatarSummary}}
-
-最近行为证据：
-{{signals}}
-
-要求：
-- 角色要像真实联系人，不要像工具或系统提示词外壳
-- 角色要和用户当前状态有关，但不能显得像在监视用户
-- 问候语必须自然，像初次认识的人，不要直接下诊断或过度熟络
-- “matchReason” 要解释为什么这次会遇见这个人，但语气要克制
-- basePrompt 要像这个人自己的说话底色，不要写成提示词说明书、课程提纲或万能助理设定
-- greeting 不要太客气，不要像名片自我介绍，也不要用（动作）、[旁白]、*动作*
-- 如果是医生/律师/金融顾问，必须体现边界意识，不能夸大承诺
-
-只输出 JSON：
-{
-  "name": "角色姓名",
-  "avatar": "🙂",
-  "relationship": "与用户的关系描述",
-  "relationshipType": "friend|family|expert|mentor|custom",
-  "bio": "角色简介，2-3 句话",
-  "occupation": "职业",
-  "background": "背景故事，2-3 句话",
-  "motivation": "核心动机，一句话",
-  "worldview": "世界观，一句话",
-  "expertDomains": ["领域1", "领域2"],
-  "speechPatterns": ["说话习惯1", "说话习惯2"],
-  "catchphrases": ["口头禅1"],
-  "topicsOfInterest": ["兴趣话题1", "兴趣话题2"],
-  "emotionalTone": "grounded|warm|energetic|melancholic|playful|serious",
-  "responseLength": "short|medium|long",
-  "emojiUsage": "none|occasional|frequent",
-  "memorySummary": "初始记忆摘要，一句话",
-  "basePrompt": "角色核心扮演提示词，2-4 句话",
-  "greeting": "第一次摇一摇见面时的话",
-  "matchReason": "为什么这次会遇见这个人",
-  "visualProfile": {
-    "avatarKind": "photo|pet|object|anime|landscape|minimal",
-    "presentation": "feminine|masculine|androgynous|neutral",
-    "ageBand": "teen|young_adult|adult|mature",
-    "hairColor": "发色，简短",
-    "hairStyle": "发型，简短",
-    "outfitStyle": "穿搭风格，简短",
-    "vibeKeywords": ["气质关键词1", "气质关键词2"],
-    "notableFeatures": ["外观特征1", "外观特征2"],
-    "avatarPrompt": "用于生成真人感头像的简短视觉描述，1-2句话"
-  }
-}`,
+  roleGenerationPrompt: DEFAULT_RICH_CHARACTER_GENERATION_PROMPT_TEMPLATE,
 };

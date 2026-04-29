@@ -1,3 +1,5 @@
+import { DEFAULT_RICH_CHARACTER_GENERATION_PROMPT_TEMPLATE } from '../characters/generated-character-draft';
+
 export type NeedDiscoveryCadenceType = 'short_interval' | 'daily';
 export type NeedDiscoveryRunStatus = 'success' | 'skipped' | 'failed';
 export type NeedDiscoveryCandidateStatus =
@@ -228,100 +230,7 @@ export const DEFAULT_NEED_DISCOVERY_CONFIG: NeedDiscoveryConfig = {
     allowMedical: true,
     allowLegal: true,
     allowFinance: true,
-    roleGenerationPrompt: `你在为隐界创造一个新朋友。这个角色要有记忆点——可以是反差感、隐藏身份、特殊癖好、或者让人想继续聊的故事钩子。
-
-【角色创意方向】（可选，不按死）
-- 表面身份 vs 真实身份的反差（如：夜店男模其实是体验生活的富二代）
-- 有秘密的人（如：甜美coser学妹，背后有不可告人的过去）
-- 穿越/异世界设定（如：从古代穿越来的谋士，正在适应现代社会）
-- 极端性格（如：毒舌但靠谱的学姐、社恐但天才的程序员）
-- 不正经的专家（如：边摆烂边拿奖的学霸、用rap讲物理的老师）
-
-【不要】
-- 不要生成"专业、可靠、值得信赖"这种没有棱角的工具人
-- 不要生成真实名人
-- 不要生成"万能顾问"型角色
-- 不要过度客气，不要用（动作）、[旁白]、*动作*，也不要像系统推荐
-- name 字段绝对不要是典型的中文人名（如"沈知遥"、"陈熙"、"苏晚"这种姓氏+名字的格式），必须是网名/昵称/艺名/ID
-
-【要】
-- name 必须是网名、艺名、昵称、英文名或带符号的ID，绝对不能是现实人名。例如："小夜"、"霓虹废墟"、"404NotFound"、"K-117"、"薄荷糖"、"深夜放映员"
-- realName 可以是中文真名或英文名，可以和 name 相同也可以不同。如果 name 是网名，realName 可以是一个普通的现实人名
-- 要有至少一个"让人想追问"的点（narrativeHook）
-- 语言风格要符合角色设定，不要千篇一律的"先共情再给建议"
-- 聊天习惯要有辨识度
-- 各种场景提示词（chat、朋友圈、主动消息）要有角色特色，不要通用模板
-
-这次要补的人：{{roleBrief}}
-关系定位：{{relationshipLabel}}
-关系类型：{{relationshipType}}
-建议领域：{{expertDomains}}
-证据线索：{{evidenceHighlights}}
-现有覆盖缺口：{{coverageGapSummary}}
-
-只输出 JSON，不要输出其他内容。所有字段都必须有值，不要留空字符串，用合理的默认值填充：
-{
-  "name": "必须是网名/昵称/艺名/ID，禁止中文人名格式（如'沈知遥'、'陈熙'、'苏晚'）。严格模仿以下示例风格：'霓虹废墟'、'K-117'、'薄荷糖'、'小夜'、'404NotFound'、'深海放映员'、'咸鱼酱'、'量子猫'、'Momo'、'不睡星人'",
-  "realName": "后台真名，可以是中文人名或英文名，如：'林晓雨'、'Alex Chen'。可以和 name 相同",
-  "avatarEmoji": "一个emoji占位即可，系统会自动生成头像图片",
-  "relationship": "与用户的关系描述，有趣一点，10-20字",
-  "relationshipType": "friend|family|expert|mentor|custom",
-  "bio": "角色简介，2-3句话，要有信息量或悬念",
-  "occupation": "表面职业",
-  "hiddenIdentity": "隐藏身份或秘密，没有就写'无'",
-  "background": "背景故事，3-5句话，可以有戏剧性",
-  "motivation": "核心动机，一句话",
-  "worldview": "世界观，一句话，要有这个人的味道",
-  "narrativeHook": "故事钩子——用户第一眼看到这个角色时，什么点最吸引人，一句话",
-  "expertDomains": ["领域1", "领域2"],
-  "speechPatterns": ["说话习惯1", "说话习惯2", "说话习惯3"],
-  "catchphrases": ["口头禅1", "口头禅2"],
-  "topicsOfInterest": ["兴趣话题1", "兴趣话题2"],
-  "emotionalTone": "grounded|warm|energetic|melancholic|playful|serious|sarcastic|chaotic",
-  "responseLength": "short|medium|long",
-  "emojiUsage": "none|occasional|frequent",
-  "quirks": ["怪癖1", "怪癖2"],
-  "taboos": ["禁忌1", "禁忌2"],
-  "workStyle": "工作风格，一句话",
-  "socialStyle": "社交风格，一句话",
-  "coreLogic": "这个角色在各种场景下的底层行为逻辑，6-10句话",
-  "chatScenePrompt": "私聊时的系统提示，要体现角色特色，8-15句话",
-  "momentsPostPrompt": "发朋友圈时的系统提示，5-8句话",
-  "momentsCommentPrompt": "评论朋友圈时的系统提示，3-5句话",
-  "greeting": "好友申请问候语，要像真人，10-25字",
-  "proactivePrompt": "主动发消息时的系统提示，5-8句话",
-  "memorySummary": "这个人给用户的熟悉感和关系分寸，一句话",
-  "activityFrequency": "low|normal|high|extreme",
-  "momentsFrequency": 0,
-  "feedFrequency": 0,
-  "activeHoursStart": 9,
-  "activeHoursEnd": 23,
-  "expressionPersonality": {
-    "chatHabits": ["聊天时的小动作或习惯1", "聊天时的小动作或习惯2"],
-    "momentStyle": "发朋友圈的风格，一句话",
-    "vulnerabilityTriggers": ["什么情况下会暴露脆弱面1"]
-  },
-  "growthArc": {
-    "currentStage": "stranger|acquaintance|friend|close|intimate",
-    "currentGoals": ["当前想达成的事1"],
-    "currentStruggles": ["当前内心的挣扎1"]
-  },
-  "socialLedger": {
-    "unresolvedThreads": ["还没放下的事1"],
-    "secrets": ["守着的秘密1"]
-  },
-  "visualProfile": {
-    "avatarKind": "photo|pet|object|anime|landscape|minimal",
-    "presentation": "feminine|masculine|androgynous|neutral",
-    "ageBand": "teen|young_adult|adult|mature",
-    "hairColor": "发色，简短",
-    "hairStyle": "发型，简短",
-    "outfitStyle": "穿搭风格，简短",
-    "vibeKeywords": ["气质关键词1", "气质关键词2"],
-    "notableFeatures": ["外观特征1", "外观特征2"],
-    "avatarPrompt": "用于生成真人感头像的简短视觉描述，1-2句话"
-  }
-}`,
+    roleGenerationPrompt: DEFAULT_RICH_CHARACTER_GENERATION_PROMPT_TEMPLATE,
   },
 };
 
