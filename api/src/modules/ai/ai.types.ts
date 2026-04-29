@@ -81,7 +81,7 @@ export interface WechatSyncImportDraftSnapshotValue {
   relationship: string;
   bio: string;
   expertDomains: string[];
-  memorySummary: string;
+
 }
 
 export interface WechatSyncImportSnapshotValue {
@@ -233,14 +233,6 @@ export interface PersonalityProfile {
   /** 场景提示词：每个场景独立配置，叠加在底层逻辑之上 */
   scenePrompts?: ScenePrompts;
 
-  /** @deprecated 使用 coreLogic 替代 */
-  coreDirective?: string;
-  /** @deprecated 使用 scenePrompts.chat 替代 */
-  basePrompt?: string;
-  /** @deprecated 直接使用 coreLogic + scenePrompts */
-  systemPrompt?: string;
-
-  /** @deprecated 使用 scenePrompts 各场景字段替代 */
   traits: {
     speechPatterns: string[];
     catchphrases: string[];
@@ -343,15 +335,6 @@ export interface PersonalityProfile {
       willingnessToReveal: number;
       revealedToUser: boolean;
     }>;
-  };
-
-  // Daily state: ephemeral mood, energy and agenda
-  dailyState?: {
-    dailyMood: string;
-    dailyEnergy: number;
-    dailyAgenda: string[];
-    sleepQuality: number;
-    updatedAt: string;
   };
 
   /** 知识边界：角色不懂的领域，防止全知全能 */
