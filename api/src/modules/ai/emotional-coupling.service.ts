@@ -61,7 +61,7 @@ export class EmotionalCouplingService {
   decayStateVector(
     current: NpcStateVector,
     baseline: NpcStateVector,
-    decayRate: number = 0.12,
+    decayRate: number = 0.06,
   ): NpcStateVector {
     const result = { ...current };
     const keys: (keyof NpcStateVector)[] = [
@@ -147,7 +147,7 @@ export class EmotionalCouplingService {
     }
 
     // E. 对话疲劳
-    if (input.conversationHistoryLength > 30) score -= 0.1;
+    if (input.conversationHistoryLength > 50) score -= 0.08;
 
     return clamp(score, -1, 1);
   }

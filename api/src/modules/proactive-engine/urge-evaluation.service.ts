@@ -91,7 +91,6 @@ export class UrgeEvaluationService {
   // ── 1. 情感调节 (Emotion Regulation) ──────────────────────────
   private computeER(input: UrgeEvaluationInput): number {
     const sv = input.profile.stateVector;
-    const ds = input.profile.dailyState;
     if (!sv) return 0;
 
     // 基础：高皮质醇 + 低催产素 = 需要情感调节
@@ -103,15 +102,7 @@ export class UrgeEvaluationService {
       score *= 1.5;
     }
 
-    // 能量极低时更容易 emo
-    if (ds && ds.dailyEnergy < 0.35) {
-      score *= 1.3;
-    }
-
-    // 睡眠差
-    if (ds && ds.sleepQuality < 0.4) {
-      score *= 1.2;
-    }
+    // energy / sleep quality modifiers removed: dailyState is now read from entity columns only.
 
     // 长时间未联系 + 高患得患失 = 深夜 emo 爆发
     const hoursSinceContact = input.conversationMeta.lastContactAt

@@ -218,27 +218,7 @@ const CHARACTER_FIELD_MAPPINGS: CharacterFieldMapping[] = [
     readCharacter: (character) =>
       character.profile?.behavioralPatterns?.quirks ?? [],
   },
-  {
-    label: '行动纲领',
-    recipeField: 'tone.coreDirective',
-    targetField: 'profile.coreDirective',
-    readRecipe: (recipe) => recipe.tone.coreDirective,
-    readCharacter: (character) => character.profile?.coreDirective ?? '',
-  },
-  {
-    label: '基础提示词',
-    recipeField: 'tone.basePrompt',
-    targetField: 'profile.basePrompt',
-    readRecipe: (recipe) => recipe.tone.basePrompt,
-    readCharacter: (character) => character.profile?.basePrompt ?? '',
-  },
-  {
-    label: '系统提示词',
-    recipeField: 'tone.systemPrompt',
-    targetField: 'profile.systemPrompt',
-    readRecipe: (recipe) => recipe.tone.systemPrompt,
-    readCharacter: (character) => character.profile?.systemPrompt ?? '',
-  },
+
   {
     label: '底层逻辑',
     recipeField: 'prompting.coreLogic',
@@ -1120,21 +1100,12 @@ export class CharacterBlueprintService {
         socialStyle: character.profile?.behavioralPatterns?.socialStyle ?? '',
         taboos: [...(character.profile?.behavioralPatterns?.taboos ?? [])],
         quirks: [...(character.profile?.behavioralPatterns?.quirks ?? [])],
-        coreDirective: character.profile?.coreDirective ?? '',
-        basePrompt: character.profile?.basePrompt ?? '',
-        systemPrompt: character.profile?.systemPrompt ?? '',
       },
       prompting: {
-        coreLogic:
-          character.profile?.coreLogic ??
-          character.profile?.coreDirective ??
-          '',
+        coreLogic: character.profile?.coreLogic ?? '',
         scenePrompts: {
           ...createEmptyScenePrompts(),
-          chat:
-            character.profile?.scenePrompts?.chat ??
-            character.profile?.basePrompt ??
-            '',
+          chat: character.profile?.scenePrompts?.chat ?? '',
           ...(character.profile?.scenePrompts ?? {}),
         },
       },
@@ -1189,14 +1160,12 @@ export class CharacterBlueprintService {
         coreLogic:
           typeof recipe.prompting?.coreLogic === 'string'
             ? recipe.prompting.coreLogic
-            : (currentProfile?.coreLogic ??
-              currentProfile?.coreDirective ??
-              ''),
+            : (currentProfile?.coreLogic ?? ''),
         scenePrompts: {
           chat:
             typeof recipe.prompting?.scenePrompts?.chat === 'string'
               ? recipe.prompting.scenePrompts.chat
-              : (currentScenePrompts?.chat ?? currentProfile?.basePrompt ?? ''),
+              : (currentScenePrompts?.chat ?? ''),
           moments_post:
             typeof recipe.prompting?.scenePrompts?.moments_post === 'string'
               ? recipe.prompting.scenePrompts.moments_post

@@ -938,7 +938,7 @@ export class SystemService {
       return scenePrompts?.moments_post ?? scenePrompts?.chat ?? '';
     }
 
-    return scenePrompts?.chat ?? character.profile?.basePrompt ?? '';
+    return scenePrompts?.chat ?? '';
   }
 
   private buildEvalTaskPrompt(
@@ -1031,7 +1031,6 @@ export class SystemService {
             : traceSource === 'group.intent'
               ? '你是群聊升级判断器，只按场景需求输出 JSON，不解释过程。'
               : character.profile?.coreLogic ??
-                character.profile?.systemPrompt ??
                 `${character.name}，${character.relationship}。`,
           scenePrompt,
           promptVariant.instruction ? `提示词变体：${promptVariant.instruction}` : '',

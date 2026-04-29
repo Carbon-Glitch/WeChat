@@ -19,20 +19,19 @@ export function buildInnerStateNarrative(
   profile: PersonalityProfile,
 ): string | null {
   const state = normalizeNpcStateVector(profile.stateVector);
-  const ds = profile.dailyState;
   const arc = profile.growthArc;
   const sl = profile.socialLedger;
   const memory = profile.memory;
 
   // 如果没有足够的动态状态，不生成叙事
-  if (!ds && !arc && !sl && !memory?.recentSummary) {
+  if (!arc && !sl && !memory?.recentSummary) {
     return null;
   }
 
   const parts: string[] = [];
 
   // 1. 情绪与身体状态
-  const emotionalPart = buildEmotionalNarrative(state, ds);
+  const emotionalPart = buildEmotionalNarrative(state);
   if (emotionalPart) parts.push(emotionalPart);
 
   // 2. 目标与欲望
@@ -54,7 +53,6 @@ export function buildInnerStateNarrative(
 
 function buildEmotionalNarrative(
   state: ReturnType<typeof normalizeNpcStateVector>,
-  ds?: PersonalityProfile['dailyState'],
 ): string | null {
   const fragments: string[] = [];
 
@@ -79,44 +77,7 @@ function buildEmotionalNarrative(
   } else if (isWithdrawn) {
     fragments.push('今天你兴致不高，有点疲惫，不太想主动展开话题，但如果对方找你，你还是会回应。');
   } else {
-    // 默认状态
-    const hasLowEnergy = ds && ds.dailyEnergy < 0.45;
-    if (hasLowEnergy) {
-      fragments.push('今天你的能量不太够，话可能会比平时少。');
-    } else {
-      fragments.push('今天你的状态还算正常。');
-    }
-  }
-
-  // 身体状态（dailyState）
-  if (ds) {
-    if (ds.dailyEnergy < 0.35) {
-      fragments.push('身体很疲惫，像是昨晚完全没睡好。');
-    } else if (ds.dailyEnergy < 0.55) {
-      fragments.push('有点累，反应会比平时慢半拍。');
-    }
-
-    if (ds.sleepQuality < 0.4) {
-      fragments.push('昨晚睡眠质量很差，今天容易走神。');
-    } else if (ds.sleepQuality > 0.85) {
-      fragments.push('昨晚睡得很踏实，今天头脑清醒。');
-    }
-
-    // 日程
-    if (ds.dailyAgenda && ds.dailyAgenda.length > 0) {
-      const now = new Date();
-      const hour = now.getHours();
-      // 找当前或即将进行的日程
-      const currentOrNext = ds.dailyAgenda.find((a) => {
-        const match = a.match(/(\d{1,2}):\d{2}/);
-        if (!match) return false;
-        const agendaHour = parseInt(match[1], 10);
-        return agendaHour >= hour - 1 && agendaHour <= hour + 2;
-      });
-      if (currentOrNext) {
-        fragments.push(`你现在正在忙：${currentOrNext}。所以回复可能不会很长，或者会稍微慢一些。`);
-      }
-    }
+    fragments.push('今天你的状态还算正常。');
   }
 
   // 价值感（影响对用户的仰视/俯视）

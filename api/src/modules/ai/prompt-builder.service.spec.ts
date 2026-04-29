@@ -57,32 +57,17 @@ describe('PromptBuilderService legacy system prompt fallback', () => {
     worldService as never,
   );
 
-  it('ignores legacy systemPrompt once modern scene prompting is configured', async () => {
+  it('uses coreLogic when modern scene prompting is configured', async () => {
     const prompt = await service.buildChatSystemPrompt(
       buildProfile({
         coreLogic: '新的底层逻辑',
         scenePrompts: {
           chat: '新的聊天场景提示词',
         },
-        systemPrompt: '旧 system prompt',
       }),
     );
 
     expect(prompt).toContain('新的底层逻辑');
     expect(prompt).toContain('新的聊天场景提示词');
-    expect(prompt).not.toContain('旧 system prompt');
-    expect(prompt).not.toContain('<legacy_system_prompt>');
-  });
-
-  it('keeps legacy systemPrompt fallback for characters still on the old prompt path', async () => {
-    const prompt = await service.buildChatSystemPrompt(
-      buildProfile({
-        basePrompt: '旧基础提示词',
-        systemPrompt: '旧 system prompt',
-      }),
-    );
-
-    expect(prompt).toContain('<legacy_system_prompt>');
-    expect(prompt).toContain('旧 system prompt');
   });
 });

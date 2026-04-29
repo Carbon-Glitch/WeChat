@@ -1334,7 +1334,7 @@ function buildImportSnapshot(input: {
       relationship: input.character.relationship,
       bio: input.character.bio,
       expertDomains: [...(input.character.expertDomains ?? [])],
-      memorySummary: input.character.profile?.memorySummary ?? '',
+
     },
   };
 }
@@ -1450,11 +1450,7 @@ function buildSnapshotDiffRecords(
       (previousSnapshot?.draftCharacter.expertDomains ?? []).join('、'),
       currentSnapshot.draftCharacter.expertDomains.join('、'),
     ),
-    createSnapshotDiffRecord(
-      '记忆概况',
-      previousSnapshot?.draftCharacter.memorySummary ?? '',
-      currentSnapshot.draftCharacter.memorySummary,
-    ),
+
     createSnapshotDiffRecord(
       '微信备注/显示名',
       previousSnapshot?.contact.remarkName?.trim() ||
@@ -1529,7 +1525,7 @@ function cloneImportSnapshotRecord(
       relationship: snapshot.draftCharacter.relationship,
       bio: snapshot.draftCharacter.bio,
       expertDomains: [...snapshot.draftCharacter.expertDomains],
-      memorySummary: snapshot.draftCharacter.memorySummary,
+
     },
   };
 }

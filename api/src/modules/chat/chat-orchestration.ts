@@ -18,7 +18,13 @@ type ChatHabits = NonNullable<
   NonNullable<PersonalityProfile['expressionPersonality']>['chatHabits']
 >;
 
-type DailyState = PersonalityProfile['dailyState'];
+export type DailyState = {
+  dailyMood: string;
+  dailyEnergy: number;
+  dailyAgenda: string[];
+  sleepQuality: number;
+  updatedAt: string;
+};
 
 type ResponseLength = NonNullable<
   PersonalityProfile['traits']
@@ -45,6 +51,7 @@ export type ChatOrchestrationContext = {
   stateVector?: Partial<NpcStateVector>;
   stateDelta?: NpcStateDelta;
   dailyState?: DailyState;
+
   scene?: SceneKey | null;
   currentActivity?: string | null;
   replyText: string;

@@ -40,6 +40,7 @@ import { REMINDER_CHARACTER_ID } from '../characters/reminder-character';
 import { CharacterEntity } from '../characters/character.entity';
 import {
   materializeCharacterRuntimeProfile,
+  buildDailyStateFromEntityColumns,
 } from '../characters/character-runtime-state';
 import { CharactersService } from '../characters/characters.service';
 import { EmotionalCouplingService } from '../ai/emotional-coupling.service';
@@ -1564,7 +1565,9 @@ export class ChatService {
         charEntity?.profile?.stateVector ?? effectiveProfile.stateVector,
       stateDelta: structuredReplyPlan?.stateDelta,
       deliveryCue: structuredReplyPlan?.deliveryCue,
-      dailyState: effectiveProfile.dailyState,
+      dailyState: charEntity
+        ? buildDailyStateFromEntityColumns(charEntity) ?? undefined
+        : undefined,
       scene: 'chat',
       currentActivity: chatContext.currentActivity,
       replyText: replyTimingText,

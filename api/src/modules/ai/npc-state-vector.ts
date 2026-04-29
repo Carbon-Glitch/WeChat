@@ -139,7 +139,7 @@ const STRUCTURED_IMAGE_SHARE_KINDS = [
 
 const StructuredTextBeatSchema = z.object({
   kind: z.literal('text'),
-  text: z.string().min(1).max(320).describe('一条真正发给用户的文本气泡。'),
+  text: z.string().min(1).max(600).describe('一条真正发给用户的文本气泡。'),
 });
 
 const StructuredStickerBeatSchema = z.object({
@@ -209,13 +209,13 @@ export const StructuredReplyPlanSchema = z.object({
       'ESSAY',
     ])
     .describe(
-      '本轮外显聊天模式。SILENT=沉默(发句号/表情包表示无语但不晾着用户)，ESSAY=表达欲爆发写小作文(100-300字)，IGNORE=已读不回(messages为空)，其他为常规模式。',
+      '本轮外显聊天模式。SILENT=沉默(发句号/表情包表示无语但不晾着用户)，ESSAY=表达欲爆发写小作文(150-600字)，IGNORE=已读不回(messages为空)，其他为常规模式。',
     ),
   messages: z
-    .array(z.string().min(1).max(320))
-    .max(5)
+    .array(z.string().min(1).max(600))
+    .max(8)
     .describe(
-      '兼容字段：文本气泡内容。若使用 beats，messages 里只保留 text beats 的文本；如果这轮只发表情包或图片，可以为空。ESSAY 可放 1 条长文。',
+      '兼容字段：文本气泡内容。若使用 beats，messages 里只保留 text beats 的文本；如果这轮只发表情包或图片，可以为空。ESSAY 可放 1-2 条长文。',
     ),
   beats: z
     .array(StructuredReplyBeatSchema)
@@ -272,7 +272,10 @@ function sanitizeStructuredMessageText(
     return '';
   }
 
-  const maxLength = behavior === 'ESSAY' ? 320 : 40;
+  const maxLength =
+    behavior === 'ESSAY' ? 600
+    : behavior === 'SILENT' ? 40
+    : 120;
   return trimmed.slice(0, maxLength);
 }
 
@@ -372,7 +375,7 @@ function deriveMessagesFromBeats(
       : behavior === 'BURST'
         ? 5
         : behavior === 'ESSAY'
-          ? 1
+          ? 2
           : behavior === 'SILENT'
             ? 1
             : 2;
@@ -397,7 +400,7 @@ export function extractDeliveryBeats(
       : behavior === 'BURST'
         ? 5
         : behavior === 'ESSAY'
-          ? 1
+          ? 2
           : behavior === 'SILENT'
             ? 1
             : 2;
@@ -750,16 +753,6 @@ export function buildNpcStatePromptSection(profile: PersonalityProfile) {
     }
   }
 
-  const ds = profile.dailyState;
-  if (ds) {
-    parts.push(
-      `- 今日：${ds.dailyMood} · 能量${Math.round(ds.dailyEnergy * 100)}% · 睡眠${Math.round(ds.sleepQuality * 100)}%`,
-    );
-    if (ds.dailyAgenda?.length) {
-      parts.push(`- 日程：[${ds.dailyAgenda.join('、')}]`);
-    }
-  }
-
   const ep = profile.expressionPersonality;
   if (ep?.chatHabits) {
     const h = ep.chatHabits;
@@ -863,12 +856,6 @@ export function buildDefaultPersonalityExtensions(input?: {
       impressions: [],
       secrets: [],
     },
-    dailyState: {
-      dailyMood: '平静',
-      dailyEnergy: 0.6,
-      dailyAgenda: [],
-      sleepQuality: 0.7,
-      updatedAt: new Date().toISOString(),
-    },
+
   };
 }

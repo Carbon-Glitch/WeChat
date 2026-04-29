@@ -159,32 +159,17 @@ export class PromptBuilderService {
     const worldCalendar = await this.worldService.getWorldCalendar();
     const parts: string[] = ['<system_prompt>'];
 
-    // 1. 底层逻辑（所有场景）：coreLogic 优先，fallback 到 coreDirective
-    const coreLogic = (profile.coreLogic || profile.coreDirective)?.trim();
+    // 1. 底层逻辑（所有场景）
+    const coreLogic = profile.coreLogic?.trim();
     const scenePrompt = profile.scenePrompts?.[scene]?.trim();
-    const legacySystemPrompt = this.shouldUseLegacySystemPromptFallback(profile)
-      ? this.resolveLegacySystemPrompt(profile, [
-          coreLogic,
-          scenePrompt,
-          profile.basePrompt,
-        ])
-      : '';
     if (coreLogic) {
       parts.push(`<core_logic>\n${coreLogic}\n</core_logic>`);
-    } else if (legacySystemPrompt) {
-      parts.push(`<core_logic>\n${legacySystemPrompt}\n</core_logic>`);
     }
 
     // 2. 场景提示词
     if (scenePrompt) {
       parts.push(`<scene_prompt>\n${scenePrompt}\n</scene_prompt>`);
     }
-    if (legacySystemPrompt && coreLogic) {
-      parts.push(
-        `<legacy_system_prompt>\n${legacySystemPrompt}\n</legacy_system_prompt>`,
-      );
-    }
-
     const realWorldContextSection = this.buildRealWorldContextSection(
       profile,
       scene,
@@ -436,9 +421,6 @@ export class PromptBuilderService {
       memoryPrefix = `<memory>\n${memContent.trim()}\n</memory>\n\n`;
     }
 
-    if (profile.coreDirective?.trim()) {
-      return `${memoryPrefix}[行动纲领]\n${profile.coreDirective.trim()}\n\n${momentBody}`;
-    }
     return `${memoryPrefix}${momentBody}`;
   }
 
@@ -504,7 +486,7 @@ export class PromptBuilderService {
     context?: ChatContext,
   ): Promise<ChatSystemPromptSection[]> {
     const worldCalendar = await this.worldService.getWorldCalendar();
-    const { name, expertDomains, basePrompt } = profile;
+    const { name, expertDomains } = profile;
     const expertiseDesc = expertDomains
       .map(
         (domain) =>
@@ -513,12 +495,10 @@ export class PromptBuilderService {
           ] ?? domain,
       )
       .join('、');
-    const identityText =
-      basePrompt ??
-      renderTemplate(templates.identityFallback, {
-        name,
-        relationship: profile.relationship,
-      });
+    const identityText = renderTemplate(templates.identityFallback, {
+      name,
+      relationship: profile.relationship,
+    });
 
     let identitySection = `<identity>\n${identityText}`;
     if (profile.identity) {
@@ -646,17 +626,8 @@ export class PromptBuilderService {
         ? `<collaboration_routing>\n${templates.collaborationRouting}\n</collaboration_routing>`
         : '';
 
-    const legacySystemPrompt = this.resolveLegacySystemPrompt(profile, [
-      profile.coreDirective,
-      profile.basePrompt,
-    ]);
-    const legacySystemPromptSection = legacySystemPrompt
-      ? `<legacy_system_prompt>\n${legacySystemPrompt}\n</legacy_system_prompt>`
-      : '';
-
     const coreMemory = profile.memory?.coreMemory || '';
-    const recentSummary =
-      profile.memory?.recentSummary || profile.memorySummary || '';
+    const recentSummary = profile.memory?.recentSummary || '';
     let memorySection = `<memory>`;
     if (coreMemory) {
       memorySection += `\n【你对用户的长期了解（核心记忆，始终牢记）】\n${coreMemory}`;
@@ -726,18 +697,6 @@ ${templates.behavioralGuideline}
     const rulesSection = `<rules>\n${rulesSectionParts.join('\n')}\n</rules>`;
 
     return [
-      {
-        key: 'core_directive',
-        label: 'Core Directive',
-        content: `<core_directive>\n${profile.coreDirective}\n</core_directive>`,
-        active: Boolean(profile.coreDirective?.trim()),
-      },
-      {
-        key: 'legacy_system_prompt',
-        label: 'Legacy System Prompt',
-        content: legacySystemPromptSection,
-        active: Boolean(legacySystemPromptSection),
-      },
       {
         key: 'identity',
         label: 'Identity',
@@ -843,7 +802,7 @@ ${templates.behavioralGuideline}
     const runtimeRules = await this.replyLogicRules.getRules();
     const worldCalendar = await this.worldService.getWorldCalendar(currentTime);
     const parts: string[] = ['<system_prompt>'];
-    const coreLogic = (profile.coreLogic || profile.coreDirective)?.trim();
+    const coreLogic = profile.coreLogic?.trim();
 
     if (coreLogic) {
       parts.push(`<core_logic>\n${coreLogic}\n</core_logic>`);
@@ -881,13 +840,6 @@ ${templates.behavioralGuideline}
     }
 
     // Inject daily state
-    const ds = profile.dailyState;
-    if (ds) {
-      parts.push(
-        `<daily_state>\n- 今日心情：${ds.dailyMood}\n- 能量：${Math.round(ds.dailyEnergy * 100)}%\n- 睡眠：${Math.round(ds.sleepQuality * 100)}%\n${ds.dailyAgenda?.length ? `- 日程：${ds.dailyAgenda.join('、')}` : ''}\n</daily_state>`,
-      );
-    }
-
     const scenePrompt = profile.scenePrompts?.[sceneKey]?.trim();
     if (scenePrompt) {
       parts.push(`<scene_prompt>\n${scenePrompt}\n</scene_prompt>`);
@@ -1087,48 +1039,6 @@ ${templates.behavioralGuideline}
     return `<moment_rules>\n- 这是一条朋友圈，不是聊天回复，不是公告，也不是公开长文。\n- 必须让人看出这是 ${profile.name} 在${timeOfDay}这个时间点自然会发的内容。\n- 优先从这些锚点里选 1-2 个自然落地：${anchorPriority}。\n- 如果用了最近对话余温，只能弱关联，不能像在公开回私聊。\n- 优先写具体观察、状态、判断或瞬间，不写空泛感慨、鸡汤、正确废话、流水账。\n- 不要用（动作）、[旁白]、*动作*描述自己，也不要写成文案任务、教程提纲或运营腔。\n- 宁可短一点，也不要为了凑字数把信息写空。\n- 最终只输出朋友圈正文，不要任何解释或前缀。\n</moment_rules>`;
   }
 
-  private resolveLegacySystemPrompt(
-    profile: PersonalityProfile,
-    candidates: Array<string | undefined>,
-  ) {
-    const legacySystemPrompt = profile.systemPrompt?.trim();
-    if (!legacySystemPrompt) {
-      return '';
-    }
-
-    const normalizedCandidates = candidates
-      .map((item) => item?.trim())
-      .filter(Boolean);
-    if (normalizedCandidates.includes(legacySystemPrompt)) {
-      return '';
-    }
-
-    return legacySystemPrompt;
-  }
-
-  private shouldUseLegacySystemPromptFallback(profile: PersonalityProfile) {
-    if (profile.coreLogic?.trim()) {
-      return false;
-    }
-
-    const scenePrompts = profile.scenePrompts;
-    if (!scenePrompts) {
-      return true;
-    }
-
-    const keys: SceneKey[] = [
-      'chat',
-      'moments_post',
-      'moments_comment',
-      'feed_post',
-      'channel_post',
-      'feed_comment',
-      'greeting',
-      'proactive',
-    ];
-    return !keys.some((key) => Boolean(scenePrompts[key]?.trim()));
-  }
-
   private formatMomentAnchorPriority(
     anchorPriority?: Array<
       'real_world' | 'weather' | 'location' | 'holiday' | 'recent_chat' | 'life'
@@ -1237,8 +1147,8 @@ function buildDynamicSpeechContract(
 ): string {
   const stage = profile.growthArc?.currentStage ?? 'stranger';
   const trust = profile.stateVector?.M_Trust ?? 0.45;
-  const energy = profile.dailyState?.dailyEnergy ?? 0.58;
-  const mood = profile.dailyState?.dailyMood ?? '平静';
+  const energy = 0.58;
+  const mood = '平静';
   const chatHabits = profile.expressionPersonality?.chatHabits;
 
   // 关系阶段 → 语言自由度等级 (0-4)
@@ -1259,11 +1169,15 @@ function buildDynamicSpeechContract(
     '你在和好友微信聊天，不是写邮件、发公告或做咨询。',
     '',
     '回复长度规则（必须遵守）：',
-    '- NORMAL：1条，15-20字以内，通常只有几个字',
-    '- BURST：2-5条，每条都短，像真人逐条发',
+    '- NORMAL：1条，15-80字。像真人随手回，可以是一句完整的想法、一个吐槽、一个感受。不是必须压缩到2-5字。',
+    '- BURST：2-5条，每条 text beat 30-120字。可以是有来有回的连续表达，比如先惊讶、再解释、再补充细节。',
     '- SILENT：1条，只发"。"或"…"或" "（表示无语但不想晾着对方）',
-    '- ESSAY：1条，100-300字，只在表达欲爆发时触发',
-    '- IGNORE：不回（真正的已读不回）',
+    '- ESSAY：1-2条，150-600字。只在对方认真问你一个值得展开的问题、或你情绪激动想倾诉时触发。',
+    '- IGNORE：不回（真正的已读不回，不要滥用）',
+    '',
+    '真实感 ≠ 必须短。真人在微信里经常发40-80字的回复——解释一件事、吐槽一个细节、分享一个感受。',
+    '判断标准：对方认真说话 → 你认真回；对方敷衍 → 你可以敷衍或 SILENT。',
+    '不要对方发了一段认真的话，你只回两个字。那不像真实的朋友，像客服快捷回复。',
   ];
 
   // 阶段特定的语言风格约束
@@ -1352,9 +1266,9 @@ function buildDynamicSpeechContract(
     '- 你的回复由情绪和目的驱动，不是由"应该回复什么"驱动',
     '- 如果此刻不想说话，用 SILENT 或 IGNORE',
     '- 如果情绪激动想倾诉，用 ESSAY',
-    '- 不要每条消息都回，真人不是客服',
+    '- 不要每条消息都回，真人不是客服。但也不是沉默症患者。',
     '- 严禁客服话术："请问""您好""让我来帮您""没问题""我理解你的感受"',
-    '- 像真人一样：会突然只回一个字，或只发一个"？"',
+    '- 像真人一样：可以突然只回一个字，也可以认真回一段。关键是"有来有回"，不是永远最短。',
     '</wechat_speech_contract>',
   );
 

@@ -12,6 +12,7 @@ import {
   type ChatOrchestrationContext,
   type CharacterOrchestrationTraits,
 } from '../chat/chat-orchestration';
+import { buildDailyStateFromEntityColumns } from '../characters/character-runtime-state';
 
 export function normalizeStructuredProactiveMessages(input: {
   result: GenerateReplyResult;
@@ -78,7 +79,7 @@ export function buildStructuredProactiveDeliveryPlan(input: {
       input.character.profile?.stateVector ?? input.profile.stateVector,
     stateDelta: input.result.structuredPlan?.stateDelta,
     deliveryCue: input.result.structuredPlan?.deliveryCue,
-    dailyState: input.character.profile?.dailyState ?? input.profile.dailyState,
+    dailyState: buildDailyStateFromEntityColumns(input.character) ?? undefined,
     scene: 'chat',
     currentActivity: input.character.currentActivity,
     replyText: input.messages.join(' '),

@@ -157,8 +157,8 @@ export class ChatTurnAgentService {
         profileName: input.profile.name,
         relationship: input.profile.relationship,
         relationshipStage: input.profile.growthArc?.currentStage,
-        dailyMood: input.profile.dailyState?.dailyMood,
-        dailyEnergy: input.profile.dailyState?.dailyEnergy,
+        dailyMood: undefined,
+        dailyEnergy: undefined,
         openThreads:
           input.profile.socialLedger?.unresolvedThreads
             ?.map((thread) => thread.topic.trim())
@@ -234,8 +234,8 @@ export class ChatTurnAgentService {
       profileName: input.profile.name,
       relationship: input.profile.relationship,
       relationshipStage: input.profile.growthArc?.currentStage,
-      dailyMood: input.profile.dailyState?.dailyMood,
-      dailyEnergy: input.profile.dailyState?.dailyEnergy,
+      dailyMood: undefined,
+      dailyEnergy: undefined,
       openThreads:
         input.profile.socialLedger?.unresolvedThreads
           ?.map((thread) => thread.topic.trim())
@@ -252,19 +252,19 @@ export class ChatTurnAgentService {
       ownerTurnMessages: input.ownerTurnMessages,
       usageContext: input.usageContext,
       fewShotExamples: this.buildFewShotExamples({
-        energy: input.profile.dailyState?.dailyEnergy,
-        mood: input.profile.dailyState?.dailyMood,
+        energy: undefined,
+        mood: undefined,
         stage: input.profile.growthArc?.currentStage,
         ownerTurnMessages: input.ownerTurnMessages,
       }),
     };
     const sharedModelSettings = {
-      temperature: input.temperature ?? 0.85,
-      maxTokens: 700,
+      temperature: input.temperature ?? 0.9,
+      maxTokens: 1200,
       truncation: 'auto' as const,
       store: false,
       reasoning: { effort: 'low' as const },
-      text: { verbosity: 'low' as const },
+      text: { verbosity: 'medium' as const },
     };
     const outputGuardrail = this.createBubbleNaturalnessGuardrail(
       input.client,
@@ -298,12 +298,16 @@ export class ChatTurnAgentService {
             'pause beat：两个动作之间的停顿，模拟真人打字、思考或反应时间。durationMs 范围 300-5000。reason 可选：thinking/hesitating/reading/reacting/typing。',
             'think beat：角色的内心OS，不会发给用户，但会影响后续行为的节奏感。只用于记录内心想法。',
             '把当前输入里的多条 user 消息视为同一个连续回合整体理解，不要只抓最后一句。',
-            '回复长度规则（必须遵守）：NORMAL=1条短句(2-20字)；BURST=2-5个动作；SILENT=1条只发"。""…"或" "；ESSAY=1条长文(100-300字)；IGNORE=空。',
-            '真人的回复经常只有2-5个字：哈哈、确实、笑死、？、嗯嗯、哦。',
-            '情绪主导决策：如果此刻不想说话，用 SILENT 或 IGNORE；如果情绪激动想倾诉，用 ESSAY。',
-            '不要每条都回，你不是客服。如果用户的消息无聊/重复/让你无语，优先 SILENT。',
-            '如果 behavior 是 NORMAL/BURST，每条消息最多20字，总字数不超过50字。',
-            '如果 behavior 是 ESSAY，可以写 100-300 字，不受20字限制。',
+            '回复长度规则（必须遵守）：',
+            '  NORMAL：1条，15-80字。像真人随手回，可以是一句完整的想法、一个吐槽、一个小故事开头，不是必须压缩到2-5字。',
+            '  BURST：2-5个动作，每条 text beat 30-120字。可以是有来有回的连续表达，比如先吐槽、再补充、再发图。',
+            '  SILENT：1条，只发"。""…"或" "（表示无语但不想晾着对方）。',
+            '  ESSAY：1-2条，150-600字。只在情绪激动、想倾诉、或对方认真问你一个值得展开的问题时触发。',
+            '  IGNORE：空（真正的已读不回，不要滥用）。',
+            '真实感不等于必须短。真人在微信里也会发40-80字的回复——比如解释一件事、吐槽一个细节、分享一个感受。',
+            '判断标准：对方认真说话 → 你认真回；对方敷衍 → 你可以敷衍或 SILENT。不要对方认真说了一长段，你只回两个字。',
+            '情绪主导决策：如果此刻不想说话，用 SILENT 或 IGNORE；如果情绪激动想倾诉，用 ESSAY；如果正常聊天，用 NORMAL 或 BURST。',
+            '你不是客服，但也不是沉默症患者。有来有回的对话才是真实的。',
             '如果 behavior 是 SILENT，messages 必须是 ["."] 或 ["…"] 或 [" "]，表示无语但不想晾着对方。',
             '如果这轮只想发表情包，允许 beats 里只有 sticker，不必硬补文字。',
             '如果你判断这轮应该真的发一张生成图片，而不是只用文字假装，请调用 plan_image_share 工具来准备图片提示词，并写进 image_generate beat，同时保持 imageIntent.prompt 一致。',
@@ -421,11 +425,13 @@ export class ChatTurnAgentService {
     examples.push(
       '[状态：不想理人] behavior: IGNORE, beats: []',
       '[状态：无语但不想晾着] behavior: SILENT, beats: [{kind:"text",text:"。"}]',
-      '[状态：简单回应] behavior: NORMAL, beats: [{kind:"text",text:"哈哈"}]',
+      '[状态：简单回应] behavior: NORMAL, beats: [{kind:"text",text:"哈哈确实"}]',
+      '[状态：认真回复一段话] behavior: NORMAL, beats: [{kind:"text",text:"我靠这也太离谱了，他真这么说的？完全没想到啊"}]',
+      '[状态：有来有回的连续表达] behavior: BURST, beats: [{kind:"text",text:"真的？"},{kind:"pause",durationMs:600,reason:"typing"},{kind:"text",text:"笑死我了，我跟你说上次我也遇到过类似的"},{kind:"pause",durationMs:400,reason:"typing"},{kind:"text",text:"不过你那情况更夸张"}]',
       '[状态：只发表情包] behavior: BURST, beats: [{kind:"sticker",mood:"happy",label:"笑死"},{kind:"sticker",mood:"playful",label:"坏笑"}]',
       '[状态：只发图片] behavior: NORMAL, beats: [{kind:"image_generate",prompt:"自拍",caption:"给你看"}]',
-      '[状态：情绪爆发倾诉] behavior: ESSAY, beats: [{kind:"text",text:"今天真的太离谱了……"}]',
-      '[状态：真人有来有回] behavior: BURST, beats: [{kind:"text",text:"真的？"},{kind:"pause",durationMs:600,reason:"typing"},{kind:"text",text:"笑死我了"},{kind:"sticker",mood:"playful",label:"笑死"}]',
+      '[状态：情绪爆发倾诉] behavior: ESSAY, beats: [{kind:"text",text:"今天真的太离谱了……我跟你说啊，早上我去公司发现我工位上堆满了别人的文件，问了半天没人承认，我整个人都懵了，后面才搞清楚是新来的实习生搞错了，但那个态度真的让我火大"}]',
+      '[状态：解释+吐槽一段] behavior: NORMAL, beats: [{kind:"text",text:"其实我觉得吧，这事不是你想的那样。他那个人就那样，嘴硬心软，你要是真跟他杠上反而没意思"}]',
     );
 
     // 根据能量选择倾向示例
