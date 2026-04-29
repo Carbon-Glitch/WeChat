@@ -57,8 +57,12 @@ describe('generated character draft helpers', () => {
 
     expect(recipe.identity.name).toBe('薄荷桥');
     expect(recipe.prompting.scenePrompts.chat).toBe('聊天时不抢答，不灌鸡汤。');
-    expect(recipe.prompting.scenePrompts.greeting).toBe('你好呀，最近总觉得会遇见你。');
-    expect(recipe.memorySeed.coreMemory).toContain('隐藏身份：白天在心理热线值班');
+    expect(recipe.prompting.scenePrompts.greeting).toBe(
+      '你好呀，最近总觉得会遇见你。',
+    );
+    expect(recipe.memorySeed.coreMemory).toContain(
+      '隐藏身份：白天在心理热线值班',
+    );
     expect(recipe.tone.coreDirective).toBe('先接住，再慢慢拆。');
   });
 });

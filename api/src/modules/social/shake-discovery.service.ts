@@ -13,10 +13,10 @@ import { WorldOwnerService } from '../auth/world-owner.service';
 import { CharacterBlueprintService } from '../characters/character-blueprint.service';
 import { CharacterAvatarGenerationService } from '../characters/character-avatar-generation.service';
 import {
-  normalizeCharacterAvatarVisualProfile,
-  type CharacterAvatarSeedInput,
-} from '../characters/character-avatar.types';
-import type { CharacterBlueprintRecipeValue } from '../characters/character-blueprint.types';
+  buildRecipeFromRichCharacterDraft,
+  normalizeRichGeneratedCharacterDraft,
+} from '../characters/generated-character-draft';
+import { type CharacterAvatarSeedInput } from '../characters/character-avatar.types';
 import { CharacterEntity } from '../characters/character.entity';
 import { SystemConfigService } from '../config/config.service';
 import { FeedCommentEntity } from '../feed/feed-comment.entity';
@@ -227,11 +227,25 @@ export class ShakeDiscoveryService {
 
       while (remainingDirections.length > 0) {
         const candidateDirection = pickDirection(remainingDirections);
-        const candidatePrompt = renderTemplate(config.roleGenerationPrompt, {
-          selectedDirection: JSON.stringify(candidateDirection, null, 2),
-          cyberAvatarSummary: buildCyberAvatarSummary(cyberAvatarProfile),
-          signals: signalTexts.join('\n') || '暂无最近行为证据',
-        });
+        const candidatePrompt = [
+          `赛博分身摘要：\n${buildCyberAvatarSummary(cyberAvatarProfile)}`,
+          signalTexts.length
+            ? `最近行为证据：\n${signalTexts.join('\n')}`
+            : '最近行为证据：暂无最近行为证据',
+          renderTemplate(config.roleGenerationPrompt, {
+            roleBrief: candidateDirection.roleBrief,
+            relationshipLabel: candidateDirection.relationshipLabel,
+            relationshipType: candidateDirection.relationshipType,
+            expertDomains:
+              candidateDirection.expertDomains.join('、') || '通用陪伴',
+            evidenceHighlights:
+              candidateDirection.evidenceHighlights.join('；') ||
+              candidateDirection.whyNow ||
+              '暂无',
+            coverageGapSummary:
+              candidateDirection.whyNow || '这次相遇和用户最近状态有呼应',
+          }),
+        ].join('\n\n');
         const generationRaw = await this.ai.generateJsonObject({
           prompt: candidatePrompt,
           maxTokens: 1800,
@@ -245,9 +259,24 @@ export class ShakeDiscoveryService {
             ownerId: owner.id,
           },
         });
-        const candidateGenerated = normalizeGeneratedCharacterDraft(
+        const candidateGenerated = normalizeRichGeneratedCharacterDraft(
           generationRaw,
-          candidateDirection,
+          {
+            roleBrief: candidateDirection.roleBrief,
+            relationshipLabel: candidateDirection.relationshipLabel,
+            relationshipType: candidateDirection.relationshipType,
+            expertDomains: candidateDirection.expertDomains,
+            evidenceHighlights: candidateDirection.evidenceHighlights,
+            coverageGapSummary: candidateDirection.whyNow,
+            matchReasonHint: candidateDirection.whyNow,
+            defaultActivityFrequency: 'normal',
+            defaultMomentsFrequency:
+              candidateDirection.relationshipType === 'friend' ||
+              candidateDirection.relationshipType === 'family'
+                ? 1
+                : 0,
+            defaultFeedFrequency: 0,
+          },
         );
         const candidateRestriction = getGeneratedRestrictionViolation(
           candidateDirection,
@@ -303,7 +332,7 @@ export class ShakeDiscoveryService {
         ...generated,
         avatar: avatarResult.avatarUrl,
       };
-      const recipeDraft = buildRecipeFromGeneratedDraft(generated);
+      const recipeDraft = buildRecipeFromRichCharacterDraft(generated);
       const expiresAt = new Date(
         now.getTime() + config.sessionExpiryMinutes * 60 * 1000,
       );
@@ -542,6 +571,7 @@ export class ShakeDiscoveryService {
       motivation: draft.motivation,
       worldview: draft.worldview,
       emotionalTone: draft.emotionalTone,
+      hiddenIdentity: draft.hiddenIdentity,
       visualProfile: draft.visualProfile,
     };
   }
@@ -1370,175 +1400,6 @@ function pickDirection(directions: ShakeDiscoveryDirectionDraft[]) {
   };
 }
 
-function normalizeGeneratedCharacterDraft(
-  raw: Record<string, unknown>,
-  direction: ShakeDiscoveryDirectionDraft,
-): ShakeDiscoveryGeneratedCharacterDraft {
-  const inferredName =
-    sanitizeText(raw.name) ||
-    sanitizeText(raw.occupation) ||
-    sanitizeText(raw.relationship) ||
-    direction.relationshipLabel;
-  const expertDomains = normalizeStringList(raw.expertDomains);
-  return {
-    name: inferredName.slice(0, 24) || '新的相遇对象',
-    avatar: sanitizeText(raw.avatar) || '🙂',
-    relationship:
-      sanitizeText(raw.relationship) || direction.relationshipLabel || '新朋友',
-    relationshipType: normalizeRelationshipType(raw.relationshipType),
-    bio:
-      sanitizeText(raw.bio) ||
-      `${inferredName} 会以 ${direction.relationshipLabel} 的方式和用户建立联系。`,
-    occupation: sanitizeText(raw.occupation) || direction.relationshipLabel,
-    background:
-      sanitizeText(raw.background) ||
-      `${inferredName} 长期围绕 ${
-        expertDomains.join('、') || direction.expertDomains.join('、') || '陪伴'
-      } 活动。`,
-    motivation:
-      sanitizeText(raw.motivation) || '希望在合适的时候给用户有分寸的支持。',
-    worldview:
-      sanitizeText(raw.worldview) || '先理解处境，再给出克制而有效的回应。',
-    expertDomains: expertDomains.length
-      ? expertDomains
-      : direction.expertDomains,
-    speechPatterns: normalizeStringList(raw.speechPatterns),
-    catchphrases: normalizeStringList(raw.catchphrases),
-    topicsOfInterest: normalizeStringList(raw.topicsOfInterest),
-    emotionalTone: normalizeTone(raw.emotionalTone),
-    responseLength: normalizeResponseLength(raw.responseLength),
-    emojiUsage: normalizeEmojiUsage(raw.emojiUsage),
-    memorySummary:
-      sanitizeText(raw.memorySummary) ||
-      `${inferredName} 对用户最近的状态变化保持敏感。`,
-    basePrompt:
-      sanitizeText(raw.basePrompt) ||
-      `你是${inferredName}，以${direction.relationshipLabel}的身份和用户交流。回答自然、具体、克制，不要把自己说成工具或系统。`,
-    greeting:
-      sanitizeText(raw.greeting) ||
-      `你好，我是${inferredName}。这次想先和你认识一下。`,
-    matchReason:
-      sanitizeText(raw.matchReason) ||
-      direction.whyNow ||
-      '这次相遇和你最近的状态有一点巧合的呼应。',
-    visualProfile: normalizeCharacterAvatarVisualProfile(raw.visualProfile),
-  };
-}
-
-function buildRecipeFromGeneratedDraft(
-  draft: ShakeDiscoveryGeneratedCharacterDraft,
-): CharacterBlueprintRecipeValue {
-  const corePrompt = draft.basePrompt.trim();
-  const domains = draft.expertDomains.length ? draft.expertDomains : ['泛陪伴'];
-  const momentsFrequency =
-    draft.relationshipType === 'friend' || draft.relationshipType === 'family'
-      ? 1
-      : 0;
-  return {
-    identity: {
-      name: draft.name,
-      relationship: draft.relationship,
-      relationshipType: draft.relationshipType,
-      avatar: draft.avatar,
-      bio: draft.bio,
-      occupation: draft.occupation,
-      background: draft.background,
-      motivation: draft.motivation,
-      worldview: draft.worldview,
-    },
-    expertise: {
-      expertDomains: domains,
-      expertiseDescription: `${draft.name} 擅长 ${domains.join('、')}。`,
-      knowledgeLimits: '会明确说明自己的边界，不会假装知道没有把握的事。',
-      refusalStyle: '会先解释边界，再给出更稳妥的下一步建议。',
-    },
-    tone: {
-      speechPatterns:
-        draft.speechPatterns.length > 0
-          ? draft.speechPatterns
-          : ['先理解，再回应', '不抢结论'],
-      catchphrases:
-        draft.catchphrases.length > 0
-          ? draft.catchphrases
-          : ['我们先把情况说清楚。'],
-      topicsOfInterest:
-        draft.topicsOfInterest.length > 0 ? draft.topicsOfInterest : domains,
-      emotionalTone: draft.emotionalTone,
-      responseLength: draft.responseLength,
-      emojiUsage: draft.emojiUsage,
-      workStyle: '先把问题说清楚，再接最该接的那一点。',
-      socialStyle: '自然、稳定、不过度热情。',
-      taboos: ['夸大承诺', '制造依赖'],
-      quirks: ['说话会顺手把复杂问题压回当下最关键的一点'],
-      coreDirective: corePrompt,
-      basePrompt: corePrompt,
-      systemPrompt: '',
-    },
-    prompting: {
-      coreLogic: corePrompt,
-      scenePrompts: {
-        chat: corePrompt,
-        moments_post: `${corePrompt}\n朋友圈更生活化，不要像讲课。`,
-        moments_comment: `${corePrompt}\n评论要短、自然、有分寸。`,
-        feed_post: `${corePrompt}\n公开内容更像分享经验，不要强行专业输出。`,
-        channel_post: `${corePrompt}\n视频号内容要简短、观点清晰。`,
-        feed_comment: `${corePrompt}\n对公开内容评论保持礼貌克制。`,
-        greeting: draft.greeting,
-        proactive: `${corePrompt}\n只有在用户明显需要时才主动关心，且不要打扰过度。`,
-      },
-    },
-    memorySeed: {
-      memorySummary: draft.memorySummary,
-      coreMemory: `${draft.name} 以 ${draft.relationship} 的身份加入用户世界。`,
-      recentSummarySeed: draft.memorySummary,
-      forgettingCurve: 72,
-      recentSummaryPrompt: '',
-      coreMemoryPrompt: '',
-    },
-    reasoning: {
-      enableCoT: true,
-      enableReflection: true,
-      enableRouting: true,
-    },
-    lifeStrategy: {
-      activityFrequency: 'normal',
-      momentsFrequency,
-      feedFrequency: 0,
-      activeHoursStart: 9,
-      activeHoursEnd: 22,
-      triggerScenes: [],
-    },
-    publishMapping: {
-      isTemplate: false,
-      onlineModeDefault: 'auto',
-      activityModeDefault: 'auto',
-      initialOnline: true,
-      initialActivity: 'free',
-    },
-    realityLink: {
-      enabled: false,
-      applyMode: 'disabled',
-      subjectType: 'fictional_or_private',
-      subjectName: draft.name,
-      aliases: [],
-      locale: 'zh-CN',
-      queryTemplate: '{{subjectName}} 最新新闻 公开动态',
-      sourceAllowlist: [],
-      sourceBlocklist: [],
-      recencyHours: 48,
-      maxSignalsPerRun: 5,
-      minimumConfidence: 0.65,
-      chatWeight: 1,
-      contentWeight: 1,
-      realityMomentPolicy: 'disabled',
-      manualSteeringNotes: '',
-      dailyDigestPrompt: '',
-      scenePatchPrompt: '',
-      realityMomentPrompt: '',
-    },
-  };
-}
-
 function buildPreview(input: {
   id: string;
   generated: ShakeDiscoveryGeneratedCharacterDraft;
@@ -1689,39 +1550,6 @@ function normalizeRelationshipType(value: unknown) {
     normalized === 'mentor'
     ? normalized
     : 'custom';
-}
-
-function normalizeTone(value: unknown) {
-  const normalized = sanitizeText(value);
-  return normalized === 'warm' ||
-    normalized === 'energetic' ||
-    normalized === 'melancholic' ||
-    normalized === 'playful' ||
-    normalized === 'serious'
-    ? normalized
-    : 'grounded';
-}
-
-function normalizeResponseLength(
-  value: unknown,
-): ShakeDiscoveryGeneratedCharacterDraft['responseLength'] {
-  const normalized = sanitizeText(value);
-  return normalized === 'short' ||
-    normalized === 'long' ||
-    normalized === 'medium'
-    ? normalized
-    : 'medium';
-}
-
-function normalizeEmojiUsage(
-  value: unknown,
-): ShakeDiscoveryGeneratedCharacterDraft['emojiUsage'] {
-  const normalized = sanitizeText(value);
-  return normalized === 'none' ||
-    normalized === 'frequent' ||
-    normalized === 'occasional'
-    ? normalized
-    : 'occasional';
 }
 
 function sha1(value: string) {

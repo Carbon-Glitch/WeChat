@@ -1,5 +1,8 @@
 import type { CharacterBlueprintRecipeValue } from '../characters/character-blueprint.types';
-import { DEFAULT_RICH_CHARACTER_GENERATION_PROMPT_TEMPLATE } from '../characters/generated-character-draft';
+import {
+  DEFAULT_RICH_CHARACTER_GENERATION_PROMPT_TEMPLATE,
+  type GeneratedCharacterDraft,
+} from '../characters/generated-character-draft';
 
 export const SHAKE_DISCOVERY_CONFIG_KEY = 'shake_discovery_config';
 export const SHAKE_DISCOVERY_SESSIONS_KEY = 'shake_discovery_sessions';
@@ -47,39 +50,7 @@ export type ShakeDiscoveryDirectionDraft = {
   randomRoll?: number | null;
 };
 
-export type ShakeDiscoveryGeneratedCharacterDraft = {
-  name: string;
-  avatar: string;
-  relationship: string;
-  relationshipType: string;
-  bio: string;
-  occupation: string;
-  background: string;
-  motivation: string;
-  worldview: string;
-  expertDomains: string[];
-  speechPatterns: string[];
-  catchphrases: string[];
-  topicsOfInterest: string[];
-  emotionalTone: string;
-  responseLength: 'short' | 'medium' | 'long';
-  emojiUsage: 'none' | 'occasional' | 'frequent';
-  memorySummary: string;
-  basePrompt: string;
-  greeting: string;
-  matchReason: string;
-  visualProfile: {
-    avatarKind: 'photo' | 'pet' | 'object' | 'anime' | 'landscape' | 'minimal';
-    presentation: 'feminine' | 'masculine' | 'androgynous' | 'neutral';
-    ageBand: 'teen' | 'young_adult' | 'adult' | 'mature';
-    hairColor: string;
-    hairStyle: string;
-    outfitStyle: string;
-    vibeKeywords: string[];
-    notableFeatures: string[];
-    avatarPrompt: string;
-  };
-};
+export type ShakeDiscoveryGeneratedCharacterDraft = GeneratedCharacterDraft;
 
 export type ShakeDiscoveryPreview = {
   id: string;

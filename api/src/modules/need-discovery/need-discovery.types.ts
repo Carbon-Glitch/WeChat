@@ -1,4 +1,7 @@
-import { DEFAULT_RICH_CHARACTER_GENERATION_PROMPT_TEMPLATE } from '../characters/generated-character-draft';
+import {
+  DEFAULT_RICH_CHARACTER_GENERATION_PROMPT_TEMPLATE,
+  type GeneratedCharacterDraft,
+} from '../characters/generated-character-draft';
 
 export type NeedDiscoveryCadenceType = 'short_interval' | 'daily';
 export type NeedDiscoveryRunStatus = 'success' | 'skipped' | 'failed';
@@ -266,76 +269,7 @@ export type NeedDiscoveryNeedDraft = {
   expertDomains: string[];
 };
 
-export type NeedDiscoveryGeneratedExpressionPersonality = {
-  chatHabits: string[];
-  momentStyle: string;
-  vulnerabilityTriggers: string[];
-};
-
-export type NeedDiscoveryGeneratedGrowthArc = {
-  currentStage: 'stranger' | 'acquaintance' | 'friend' | 'close' | 'intimate';
-  currentGoals: string[];
-  currentStruggles: string[];
-};
-
-export type NeedDiscoveryGeneratedSocialLedger = {
-  unresolvedThreads: string[];
-  secrets: string[];
-};
-
-export type NeedDiscoveryGeneratedVisualProfile = {
-  avatarKind: 'photo' | 'pet' | 'object' | 'anime' | 'landscape' | 'minimal';
-  presentation: 'feminine' | 'masculine' | 'androgynous' | 'neutral';
-  ageBand: 'teen' | 'young_adult' | 'adult' | 'mature';
-  hairColor: string;
-  hairStyle: string;
-  outfitStyle: string;
-  vibeKeywords: string[];
-  notableFeatures: string[];
-  avatarPrompt: string;
-};
-
-export type NeedDiscoveryGeneratedCharacterDraft = {
-  name: string;
-  realName: string;
-  avatar: string;
-  relationship: string;
-  relationshipType: string;
-  bio: string;
-  occupation: string;
-  hiddenIdentity: string;
-  background: string;
-  motivation: string;
-  worldview: string;
-  narrativeHook: string;
-  expertDomains: string[];
-  speechPatterns: string[];
-  catchphrases: string[];
-  topicsOfInterest: string[];
-  emotionalTone: string;
-  responseLength: 'short' | 'medium' | 'long';
-  emojiUsage: 'none' | 'occasional' | 'frequent';
-  quirks: string[];
-  taboos: string[];
-  workStyle: string;
-  socialStyle: string;
-  coreLogic: string;
-  chatScenePrompt: string;
-  momentsPostPrompt: string;
-  momentsCommentPrompt: string;
-  greeting: string;
-  proactivePrompt: string;
-  memorySummary: string;
-  activityFrequency: 'low' | 'normal' | 'high' | 'extreme';
-  momentsFrequency: number;
-  feedFrequency: number;
-  activeHoursStart: number;
-  activeHoursEnd: number;
-  expressionPersonality: NeedDiscoveryGeneratedExpressionPersonality;
-  growthArc: NeedDiscoveryGeneratedGrowthArc;
-  socialLedger: NeedDiscoveryGeneratedSocialLedger;
-  visualProfile: NeedDiscoveryGeneratedVisualProfile;
-};
+export type NeedDiscoveryGeneratedCharacterDraft = GeneratedCharacterDraft;
 
 export type NeedDiscoveryRunRequest = {
   cadenceType: NeedDiscoveryCadenceType;

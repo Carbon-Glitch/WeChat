@@ -61,7 +61,15 @@ export type GeneratedCharacterDraft = {
     vulnerabilityTriggers: string[];
   };
   growthArc: {
-    currentStage: string;
+    currentStage:
+      | 'stranger'
+      | 'acquaintance'
+      | 'friend'
+      | 'close'
+      | 'intimate'
+      | 'conflict'
+      | 'reconcile'
+      | 'distant';
     currentGoals: string[];
     currentStruggles: string[];
   };
@@ -72,7 +80,13 @@ export type GeneratedCharacterDraft = {
   visualProfile: CharacterAvatarVisualProfile;
 };
 
-export const DEFAULT_RICH_CHARACTER_GENERATION_PROMPT_TEMPLATE = `你在为隐界创造一个新朋友。这个角色要有记忆点——可以是反差感、隐藏身份、特殊癖好、或者让人想继续聊的故事钩子。
+export const DEFAULT_RICH_CHARACTER_GENERATION_PROMPT_TEMPLATE = `你在为隐界创造一个新朋友。这个角色要有记忆点，但记忆点不能只是设定名词，必须真的能勾住人继续聊下去。
+
+【吸引力要求】
+- 这个角色必须同时具备：一个第一眼就能感知的记忆点、一个没有说透的隐性张力、一个只对当前用户成立的接近理由、一个后续还能展开的未完成线索
+- 记忆点可以来自：身份反差、生活节律、社交边界、审美偏执、关系错位、未说透的秘密
+- 吸引力必须从“这次要补的人”“关系定位”“证据线索”里长出来，不要为了戏剧性硬拗一个猎奇设定
+- 如果证据弱，就做轻微但真实的差异；如果证据强，再允许更大胆的反差和悬念
 
 【不要】
 - 不要生成"专业、可靠、值得信赖"这种没有棱角的工具人
@@ -218,14 +232,10 @@ export function normalizeRichGeneratedCharacterDraft(
   return {
     name: inferredName,
     realName:
-      normalizeText(raw.realName) ||
-      normalizeText(raw.name) ||
-      inferredName,
+      normalizeText(raw.realName) || normalizeText(raw.name) || inferredName,
     avatar: normalizeAvatar(raw.avatarEmoji ?? raw.avatar),
     relationship:
-      normalizeText(raw.relationship) ||
-      context.relationshipLabel ||
-      '新朋友',
+      normalizeText(raw.relationship) || context.relationshipLabel || '新朋友',
     relationshipType,
     bio:
       normalizeText(raw.bio) ||
@@ -238,8 +248,7 @@ export function normalizeRichGeneratedCharacterDraft(
         expertDomains.join('、') || context.expertDomains.join('、') || '陪伴'
       } 提供帮助。`,
     motivation:
-      normalizeText(raw.motivation) ||
-      '希望在恰当的时候给用户稳定的支持。',
+      normalizeText(raw.motivation) || '希望在恰当的时候给用户稳定的支持。',
     worldview:
       normalizeText(raw.worldview) ||
       '先理解真实处境，再给出克制而有效的帮助。',
@@ -260,10 +269,8 @@ export function normalizeRichGeneratedCharacterDraft(
     quirks: normalizeStringList(raw.quirks),
     taboos: normalizeStringList(raw.taboos),
     workStyle:
-      normalizeText(raw.workStyle) ||
-      '先把问题说清楚，再接最关键的那一点。',
-    socialStyle:
-      normalizeText(raw.socialStyle) || '自然、稳定、不过度热情。',
+      normalizeText(raw.workStyle) || '先把问题说清楚，再接最关键的那一点。',
+    socialStyle: normalizeText(raw.socialStyle) || '自然、稳定、不过度热情。',
     coreLogic:
       normalizeText(raw.coreLogic) ||
       `你是${inferredName}，以${context.relationshipLabel}的身份和用户交流。回答务实、具体、克制，不要把自己说成工具或系统。`,
@@ -486,9 +493,13 @@ function buildFallbackDisplayName(context: GeneratedCharacterDraftContext) {
   ]
     .filter(Boolean)
     .join('::');
-  const hash = createHash('sha1').update(seed || 'generated-character').digest();
-  const prefix = FALLBACK_NAME_PREFIXES[hash[0] % FALLBACK_NAME_PREFIXES.length];
-  const suffix = FALLBACK_NAME_SUFFIXES[hash[1] % FALLBACK_NAME_SUFFIXES.length];
+  const hash = createHash('sha1')
+    .update(seed || 'generated-character')
+    .digest();
+  const prefix =
+    FALLBACK_NAME_PREFIXES[hash[0] % FALLBACK_NAME_PREFIXES.length];
+  const suffix =
+    FALLBACK_NAME_SUFFIXES[hash[1] % FALLBACK_NAME_SUFFIXES.length];
   return `${prefix}${suffix}`;
 }
 
@@ -577,7 +588,11 @@ function normalizeNumber(
   max: number,
 ) {
   const numeric =
-    typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10);
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim()
+        ? Number.parseInt(value, 10)
+        : NaN;
   if (!Number.isFinite(numeric)) {
     return fallback;
   }
@@ -591,18 +606,32 @@ function normalizeExpressionPersonality(value: unknown) {
       : {};
   return {
     chatHabits: normalizeStringList(raw.chatHabits),
-    momentStyle: normalizeText(raw.momentStyle) || '生活切片式表达，少讲大道理。',
+    momentStyle:
+      normalizeText(raw.momentStyle) || '生活切片式表达，少讲大道理。',
     vulnerabilityTriggers: normalizeStringList(raw.vulnerabilityTriggers),
   };
 }
 
-function normalizeGrowthArc(value: unknown) {
+function normalizeGrowthArc(
+  value: unknown,
+): GeneratedCharacterDraft['growthArc'] {
   const raw =
     typeof value === 'object' && value !== null
       ? (value as Record<string, unknown>)
       : {};
+  const currentStage = normalizeText(raw.currentStage);
+  const normalizedStage: GeneratedCharacterDraft['growthArc']['currentStage'] =
+    currentStage === 'acquaintance' ||
+    currentStage === 'friend' ||
+    currentStage === 'close' ||
+    currentStage === 'intimate' ||
+    currentStage === 'conflict' ||
+    currentStage === 'reconcile' ||
+    currentStage === 'distant'
+      ? currentStage
+      : 'stranger';
   return {
-    currentStage: normalizeText(raw.currentStage) || 'stranger',
+    currentStage: normalizedStage,
     currentGoals: normalizeStringList(raw.currentGoals),
     currentStruggles: normalizeStringList(raw.currentStruggles),
   };
