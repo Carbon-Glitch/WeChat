@@ -47,15 +47,6 @@ function parseDesktopFavorites(raw: string | null | undefined) {
   }
 }
 
-function getLatestDesktopFavoriteTimestamp(favorites: DesktopFavoriteRecord[]) {
-  return favorites.reduce((latest, item) => {
-    const collectedAt = Date.parse(item.collectedAt);
-    return Number.isFinite(collectedAt) && collectedAt > latest
-      ? collectedAt
-      : latest;
-  }, 0);
-}
-
 function writeDesktopFavorites(favorites: DesktopFavoriteRecord[]) {
   const storage = getStorage();
   if (!storage) {

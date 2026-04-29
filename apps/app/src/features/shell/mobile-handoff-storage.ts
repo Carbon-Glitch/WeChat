@@ -107,33 +107,6 @@ function writeLocalStorageHistory(history: MobileHandoffRecord[]) {
   return history;
 }
 
-function getLatestMobileHandoffTimestamp(history: MobileHandoffRecord[]) {
-  return history.reduce((latest, item) => {
-    const sentAt = Date.parse(item.sentAt);
-    return Number.isFinite(sentAt) && sentAt > latest ? sentAt : latest;
-  }, 0);
-}
-
-function parseMobileHandoffHistory(raw: string | null | undefined) {
-  if (!raw) {
-    return [] as MobileHandoffRecord[];
-  }
-
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) {
-      return [] as MobileHandoffRecord[];
-    }
-
-    return parsed.flatMap((item) => {
-      const parsedItem = parseMobileHandoffRecord(item);
-      return parsedItem ? [parsedItem] : [];
-    });
-  } catch {
-    return [] as MobileHandoffRecord[];
-  }
-}
-
 export function readMobileHandoffHistory() {
   return readLocalStorageHistory();
 }

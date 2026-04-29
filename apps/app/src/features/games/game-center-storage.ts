@@ -129,16 +129,6 @@ function parseGameCenterState(raw: string | null | undefined) {
   }
 }
 
-function getLatestGameCenterTimestamp(state: GameCenterStoredState) {
-  return Object.values({
-    ...state.lastOpenedAtById,
-    ...state.friendInviteSentAtByActivityId,
-  }).reduce((latest, value) => {
-    const timestamp = Date.parse(value);
-    return Number.isFinite(timestamp) && timestamp > latest ? timestamp : latest;
-  }, 0);
-}
-
 export function readGameCenterState() {
   const storage = getStorage();
   if (!storage) {

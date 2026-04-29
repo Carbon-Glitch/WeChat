@@ -73,15 +73,6 @@ function hasDesktopLockSnapshotData(snapshot: DesktopLockSnapshot) {
   );
 }
 
-function getDesktopLockSnapshotTimestamp(snapshot: DesktopLockSnapshot) {
-  if (!snapshot.lockedAt) {
-    return 0;
-  }
-
-  const parsed = Date.parse(snapshot.lockedAt);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
 function writeSnapshot(snapshot: DesktopLockSnapshot) {
   const storage = getStorage();
   if (!storage) {

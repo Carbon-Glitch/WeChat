@@ -153,13 +153,6 @@ function parseMiniProgramsState(raw: string | null | undefined) {
   }
 }
 
-function getLatestMiniProgramsTimestamp(state: MiniProgramsStoredState) {
-  return Object.values(state.lastOpenedAtById).reduce((latest, value) => {
-    const timestamp = Date.parse(value);
-    return Number.isFinite(timestamp) && timestamp > latest ? timestamp : latest;
-  }, 0);
-}
-
 export function readMiniProgramsState() {
   const storage = getStorage();
   if (!storage) {

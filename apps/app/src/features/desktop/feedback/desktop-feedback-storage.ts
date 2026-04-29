@@ -112,24 +112,6 @@ function normalizeDesktopFeedbackStore(value: unknown): DesktopFeedbackStore {
   };
 }
 
-function parseDesktopFeedbackStore(raw: string | null | undefined) {
-  if (!raw) {
-    return {
-      draft: { ...defaultDesktopFeedbackDraft },
-      history: [] as DesktopFeedbackRecord[],
-    } satisfies DesktopFeedbackStore;
-  }
-
-  try {
-    return normalizeDesktopFeedbackStore(JSON.parse(raw));
-  } catch {
-    return {
-      draft: { ...defaultDesktopFeedbackDraft },
-      history: [] as DesktopFeedbackRecord[],
-    } satisfies DesktopFeedbackStore;
-  }
-}
-
 function parseDesktopFeedbackDraftRaw(raw: string | null) {
   if (!raw) {
     return { ...defaultDesktopFeedbackDraft };
@@ -168,19 +150,6 @@ function hasDesktopFeedbackDraftChanges(draft: DesktopFeedbackDraft) {
     draft.expected.trim().length > 0 ||
     draft.includeSystemSnapshot !== defaultDesktopFeedbackDraft.includeSystemSnapshot
   );
-}
-
-function hasDesktopFeedbackStoreData(store: DesktopFeedbackStore) {
-  return hasDesktopFeedbackDraftChanges(store.draft) || store.history.length > 0;
-}
-
-function getLatestDesktopFeedbackHistoryTimestamp(history: DesktopFeedbackRecord[]) {
-  return history.reduce((latest, item) => {
-    const submittedAt = Date.parse(item.submittedAt);
-    return Number.isFinite(submittedAt) && submittedAt > latest
-      ? submittedAt
-      : latest;
-  }, 0);
 }
 
 function readLocalDesktopFeedbackStore(): DesktopFeedbackStore {

@@ -65,11 +65,6 @@ function hasStateData(state: DetailedTimestampModeState) {
   return state.enabled || state.updatedAt !== null;
 }
 
-function getStateTimestamp(state: DetailedTimestampModeState) {
-  const timestamp = Date.parse(state.updatedAt ?? "");
-  return Number.isFinite(timestamp) ? timestamp : 0;
-}
-
 function writeLocalState(state: DetailedTimestampModeState) {
   if (typeof window !== "undefined") {
     if (hasStateData(state)) {

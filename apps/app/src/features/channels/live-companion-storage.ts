@@ -117,24 +117,6 @@ function normalizeLiveCompanionStore(value: unknown): LiveCompanionStore {
   };
 }
 
-function parseLiveCompanionStore(raw: string | null | undefined) {
-  if (!raw) {
-    return {
-      draft: { ...defaultLiveDraft },
-      history: [] as LiveSessionRecord[],
-    } satisfies LiveCompanionStore;
-  }
-
-  try {
-    return normalizeLiveCompanionStore(JSON.parse(raw));
-  } catch {
-    return {
-      draft: { ...defaultLiveDraft },
-      history: [] as LiveSessionRecord[],
-    } satisfies LiveCompanionStore;
-  }
-}
-
 function parseLiveDraftRaw(raw: string | null) {
   if (!raw) {
     return { ...defaultLiveDraft };
@@ -171,22 +153,6 @@ function hasLiveDraftChanges(draft: LiveDraft) {
     draft.syncComments !== defaultLiveDraft.syncComments ||
     draft.autoClip !== defaultLiveDraft.autoClip
   );
-}
-
-function hasLiveCompanionStoreData(store: LiveCompanionStore) {
-  return hasLiveDraftChanges(store.draft) || store.history.length > 0;
-}
-
-function getLatestLiveHistoryTimestamp(history: LiveSessionRecord[]) {
-  return history.reduce((latest, item) => {
-    const startedAt = Date.parse(item.startedAt);
-    const endedAt = item.endedAt ? Date.parse(item.endedAt) : Number.NaN;
-    return Math.max(
-      latest,
-      Number.isFinite(startedAt) ? startedAt : 0,
-      Number.isFinite(endedAt) ? endedAt : 0,
-    );
-  }, 0);
 }
 
 function readLocalLiveCompanionStore(): LiveCompanionStore {

@@ -290,15 +290,6 @@ function parseStoredSessions(raw: string | null | undefined) {
   }
 }
 
-function getLatestSessionUpdateTime(
-  sessions: DesktopChatImageViewerStoredSession[],
-) {
-  return sessions.reduce((latest, session) => {
-    const updatedAt = Date.parse(session.updatedAt);
-    return Number.isFinite(updatedAt) && updatedAt > latest ? updatedAt : latest;
-  }, 0);
-}
-
 function normalizeStoredSessions(input: unknown) {
   if (!Array.isArray(input)) {
     return [] as DesktopChatImageViewerStoredSession[];

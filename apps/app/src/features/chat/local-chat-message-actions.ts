@@ -238,21 +238,6 @@ function buildWritableState(
   });
 }
 
-function hasLocalChatMessageActionStateData(state: LocalChatMessageActionState) {
-  return Boolean(
-    state.hiddenMessageIds.length ||
-      state.recalledMessageIds.length ||
-      state.reminders.length,
-  );
-}
-
-function getLocalChatMessageActionStateTimestamp(
-  state: LocalChatMessageActionState,
-) {
-  const updatedAt = state.updatedAt ? Date.parse(state.updatedAt) : Number.NaN;
-  return Number.isFinite(updatedAt) ? updatedAt : 0;
-}
-
 export function hydrateLocalChatMessageActionStateFromNative() {
   return readLocalChatMessageActionState();
 }

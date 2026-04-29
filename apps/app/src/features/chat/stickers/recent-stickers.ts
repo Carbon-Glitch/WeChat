@@ -55,13 +55,6 @@ function readRecentStickersFromLocal() {
   );
 }
 
-function getLatestRecentStickerTimestamp(items: RecentStickerItem[]) {
-  return items.reduce(
-    (latest, item) => (item.usedAt > latest ? item.usedAt : latest),
-    0,
-  );
-}
-
 function writeRecentStickers(items: RecentStickerItem[]) {
   if (typeof window === "undefined") {
     return items;

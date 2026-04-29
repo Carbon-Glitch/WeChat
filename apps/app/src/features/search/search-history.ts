@@ -47,13 +47,6 @@ function readSearchHistoryFromLocal() {
   return parseSearchHistory(storage.getItem(SEARCH_HISTORY_STORAGE_KEY));
 }
 
-function getLatestSearchHistoryTimestamp(history: SearchHistoryItem[]) {
-  return history.reduce(
-    (latest, item) => (item.usedAt > latest ? item.usedAt : latest),
-    0,
-  );
-}
-
 function writeSearchHistory(history: SearchHistoryItem[]) {
   const storage = getStorage();
   if (!storage) {
