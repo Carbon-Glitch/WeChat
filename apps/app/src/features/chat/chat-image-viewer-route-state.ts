@@ -1,16 +1,13 @@
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
 import {
   buildDesktopStandaloneWindowLabel,
   openBrowserStandaloneWindow,
-  openDesktopStandaloneWindow,
 } from "../../runtime/desktop-windowing";
 
 const DESKTOP_CHAT_IMAGE_VIEWER_PATH = "/desktop/chat-image-viewer";
 const STORAGE_KEY = "yinjie-desktop-chat-image-viewer-sessions";
 const MAX_SESSION_COUNT = 12;
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12;
-let desktopChatImageViewerSessionsNativeWriteQueue: Promise<void> =
-  Promise.resolve();
+
 
 export type DesktopChatImageViewerSessionItem = {
   id: string;
@@ -180,34 +177,6 @@ export async function openDesktopChatImageViewerWindow(
     `top=${top}`,
   ].join(",");
 
-  if (!isDesktopRuntimeAvailable()) {
-    return openBrowserStandaloneWindow({
-      label: windowLabel,
-      url: routePath,
-      features,
-    });
-  }
-
-  if (sessionId) {
-    await desktopChatImageViewerSessionsNativeWriteQueue.catch(
-      () => undefined,
-    );
-  }
-
-  if (
-    await openDesktopStandaloneWindow({
-      label: windowLabel,
-      url: routePath,
-      title: input.title.trim() || "图片",
-      width,
-      height,
-      minWidth: 1120,
-      minHeight: 760,
-    })
-  ) {
-    return true;
-  }
-
   return openBrowserStandaloneWindow({
     label: windowLabel,
     url: routePath,
@@ -225,44 +194,8 @@ export function readDesktopChatImageViewerSession(sessionId: string) {
     ?.items.map((item) => ({ ...item })) ?? [];
 }
 
-export async function hydrateDesktopChatImageViewerSessionsFromNative() {
-  const localSessions = readLocalSessionStore();
-  if (!isDesktopRuntimeAvailable()) {
-    return localSessions;
-  }
-
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const result = await invoke<{
-      exists: boolean;
-      contents?: string | null;
-    }>("desktop_read_chat_image_viewer_sessions_store");
-
-    if (!result.exists) {
-      if (localSessions.length) {
-        queueNativeDesktopChatImageViewerSessionsWrite(localSessions);
-      }
-      return localSessions;
-    }
-
-    const nativeSessions = parseStoredSessions(result.contents ?? null);
-    if (
-      getLatestSessionUpdateTime(localSessions) >
-      getLatestSessionUpdateTime(nativeSessions)
-    ) {
-      if (localSessions.length) {
-        queueNativeDesktopChatImageViewerSessionsWrite(localSessions);
-      }
-      return localSessions;
-    }
-
-    writeLocalSessionStore(nativeSessions, {
-      syncNative: false,
-    });
-    return nativeSessions;
-  } catch {
-    return localSessions;
-  }
+export function hydrateDesktopChatImageViewerSessionsFromNative() {
+  return readLocalSessionStore();
 }
 
 type DesktopChatImageViewerStoredSession = {
@@ -317,9 +250,6 @@ function readLocalSessionStore() {
 
 function writeLocalSessionStore(
   sessions: DesktopChatImageViewerStoredSession[],
-  options?: {
-    syncNative?: boolean;
-  },
 ) {
   if (typeof window === "undefined") {
     return sessions;
@@ -331,31 +261,7 @@ function writeLocalSessionStore(
     window.localStorage.removeItem(STORAGE_KEY);
   }
 
-  if (options?.syncNative !== false) {
-    queueNativeDesktopChatImageViewerSessionsWrite(sessions);
-  }
-
   return sessions;
-}
-
-function queueNativeDesktopChatImageViewerSessionsWrite(
-  sessions: DesktopChatImageViewerStoredSession[],
-) {
-  if (!isDesktopRuntimeAvailable()) {
-    return;
-  }
-
-  const contents = JSON.stringify(sessions);
-  desktopChatImageViewerSessionsNativeWriteQueue =
-    desktopChatImageViewerSessionsNativeWriteQueue
-      .catch(() => undefined)
-      .then(async () => {
-        const { invoke } = await import("@tauri-apps/api/core");
-        await invoke("desktop_write_chat_image_viewer_sessions_store", {
-          contents,
-        });
-      })
-      .catch(() => undefined);
 }
 
 function parseStoredSessions(raw: string | null | undefined) {

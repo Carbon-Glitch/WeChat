@@ -1,5 +1,3 @@
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
-
 export type MobileHandoffCategory =
   | "messages"
   | "group_invite"
@@ -21,7 +19,7 @@ export type MobileHandoffRecord = {
 
 const MOBILE_HANDOFF_STORAGE_KEY = "yinjie-desktop-mobile-handoff-history";
 const MAX_HANDOFF_RECORDS = 8;
-let mobileHandoffNativeWriteQueue: Promise<void> = Promise.resolve();
+
 const mobileHandoffCategories = new Set<MobileHandoffCategory>([
   "messages",
   "group_invite",
@@ -106,25 +104,7 @@ function writeLocalStorageHistory(history: MobileHandoffRecord[]) {
     window.localStorage.removeItem(MOBILE_HANDOFF_STORAGE_KEY);
   }
 
-  queueNativeMobileHandoffWrite(history);
   return history;
-}
-
-function queueNativeMobileHandoffWrite(history: MobileHandoffRecord[]) {
-  if (!isDesktopRuntimeAvailable()) {
-    return;
-  }
-
-  const contents = JSON.stringify(history);
-  mobileHandoffNativeWriteQueue = mobileHandoffNativeWriteQueue
-    .catch(() => undefined)
-    .then(async () => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("desktop_write_mobile_handoff_store", {
-        contents,
-      });
-    })
-    .catch(() => undefined);
 }
 
 function getLatestMobileHandoffTimestamp(history: MobileHandoffRecord[]) {
@@ -158,51 +138,8 @@ export function readMobileHandoffHistory() {
   return readLocalStorageHistory();
 }
 
-export async function hydrateMobileHandoffHistoryFromNative() {
-  const localHistory = readLocalStorageHistory();
-  if (!isDesktopRuntimeAvailable()) {
-    return localHistory;
-  }
-
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const result = await invoke<{
-      exists: boolean;
-      contents?: string | null;
-    }>("desktop_read_mobile_handoff_store");
-
-    if (!result.exists) {
-      if (localHistory.length) {
-        queueNativeMobileHandoffWrite(localHistory);
-      }
-      return localHistory;
-    }
-
-    const nativeHistory = parseMobileHandoffHistory(result.contents ?? null);
-    if (
-      getLatestMobileHandoffTimestamp(localHistory) >
-      getLatestMobileHandoffTimestamp(nativeHistory)
-    ) {
-      if (localHistory.length) {
-        queueNativeMobileHandoffWrite(localHistory);
-      }
-      return localHistory;
-    }
-
-    if (typeof window !== "undefined") {
-      if (nativeHistory.length) {
-        window.localStorage.setItem(
-          MOBILE_HANDOFF_STORAGE_KEY,
-          JSON.stringify(nativeHistory),
-        );
-      } else {
-        window.localStorage.removeItem(MOBILE_HANDOFF_STORAGE_KEY);
-      }
-    }
-    return nativeHistory;
-  } catch {
-    return localHistory;
-  }
+export function hydrateMobileHandoffHistoryFromNative() {
+  return readLocalStorageHistory();
 }
 
 export function pushMobileHandoffRecord(input: {

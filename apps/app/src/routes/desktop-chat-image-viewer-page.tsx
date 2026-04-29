@@ -37,11 +37,8 @@ import { isPersistedGroupConversation } from "../lib/conversation-route";
 import { resolveDesktopWindowReturnTarget } from "../lib/desktop-window-return-target";
 import {
   closeCurrentDesktopWindow,
-  DESKTOP_STANDALONE_WINDOW_NAVIGATE_EVENT,
   focusStandaloneDesktopWindow,
   focusMainDesktopWindow,
-  shouldNavigateCurrentWindow,
-  type DesktopStandaloneWindowNavigatePayload,
 } from "../runtime/desktop-windowing";
 import { revealSavedFile } from "../runtime/reveal-saved-file";
 import { saveRemoteFile } from "../runtime/save-remote-file";
@@ -380,51 +377,7 @@ export function DesktopChatImageViewerPage() {
     return () => window.clearTimeout(timer);
   }, [saveNotice]);
 
-  useEffect(() => {
-    if (!nativeDesktopShell) {
-      return;
-    }
 
-    let cancelled = false;
-    let unlisten: (() => void) | null = null;
-
-    async function bindStandaloneWindowNavigation() {
-      try {
-        const { getCurrentWindow } = await import("@tauri-apps/api/window");
-        const currentWindow = getCurrentWindow();
-
-        unlisten =
-          await currentWindow.listen<DesktopStandaloneWindowNavigatePayload>(
-            DESKTOP_STANDALONE_WINDOW_NAVIGATE_EVENT,
-            ({ payload }) => {
-              const nextTarget = payload.targetPath.trim();
-              if (shouldNavigateCurrentWindow(nextTarget)) {
-                window.location.assign(nextTarget);
-                return;
-              }
-
-              if (typeof window !== "undefined") {
-                window.focus();
-              }
-            },
-          );
-
-        if (cancelled) {
-          unlisten?.();
-          unlisten = null;
-        }
-      } catch {
-        // Ignore event binding failures outside the native Tauri shell.
-      }
-    }
-
-    void bindStandaloneWindowNavigation();
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [nativeDesktopShell]);
 
   if (!routeState || !activeItem) {
     return (

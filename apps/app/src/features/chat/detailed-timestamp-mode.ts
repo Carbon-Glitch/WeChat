@@ -1,5 +1,3 @@
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
-
 export type DetailedTimestampModeState = {
   enabled: boolean;
   updatedAt: string | null;
@@ -12,7 +10,7 @@ const defaultState: DetailedTimestampModeState = {
   enabled: false,
   updatedAt: null,
 };
-let detailedTimestampModeNativeWriteQueue: Promise<void> = Promise.resolve();
+
 
 function normalizeState(
   value?: Partial<DetailedTimestampModeState> | null,
@@ -72,29 +70,7 @@ function getStateTimestamp(state: DetailedTimestampModeState) {
   return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
-function queueNativeWrite(state: DetailedTimestampModeState) {
-  if (!isDesktopRuntimeAvailable()) {
-    return;
-  }
-
-  const contents = JSON.stringify(state);
-  detailedTimestampModeNativeWriteQueue = detailedTimestampModeNativeWriteQueue
-    .catch(() => undefined)
-    .then(async () => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("desktop_write_detailed_timestamp_mode_store", {
-        contents,
-      });
-    })
-    .catch(() => undefined);
-}
-
-function writeLocalState(
-  state: DetailedTimestampModeState,
-  options?: {
-    syncNative?: boolean;
-  },
-) {
+function writeLocalState(state: DetailedTimestampModeState) {
   if (typeof window !== "undefined") {
     if (hasStateData(state)) {
       window.localStorage.setItem(
@@ -119,10 +95,6 @@ function writeLocalState(
     }
   }
 
-  if (options?.syncNative !== false) {
-    queueNativeWrite(state);
-  }
-
   return state;
 }
 
@@ -137,48 +109,6 @@ export function writeDetailedTimestampModeEnabled(enabled: boolean) {
   });
 }
 
-export async function hydrateDetailedTimestampModeFromNative() {
-  const localState = readLocalState();
-  if (!isDesktopRuntimeAvailable()) {
-    return localState;
-  }
-
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const result = await invoke<{
-      exists: boolean;
-      contents?: string | null;
-    }>("desktop_read_detailed_timestamp_mode_store");
-
-    if (!result.exists) {
-      if (hasStateData(localState)) {
-        queueNativeWrite(localState);
-      }
-      return localState;
-    }
-
-    const nativeState = parseState(result.contents ?? null);
-    if (getStateTimestamp(localState) > getStateTimestamp(nativeState)) {
-      if (hasStateData(localState)) {
-        queueNativeWrite(localState);
-      }
-      return localState;
-    }
-
-    if (
-      getStateTimestamp(localState) === getStateTimestamp(nativeState) &&
-      hasStateData(localState) &&
-      !hasStateData(nativeState)
-    ) {
-      queueNativeWrite(localState);
-      return localState;
-    }
-
-    writeLocalState(nativeState, {
-      syncNative: false,
-    });
-    return nativeState;
-  } catch {
-    return localState;
-  }
+export function hydrateDetailedTimestampModeFromNative() {
+  return readLocalState();
 }

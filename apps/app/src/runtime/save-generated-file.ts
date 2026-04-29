@@ -1,4 +1,3 @@
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
 import {
   isNativeMobileBridgeAvailable,
   shareFileWithNativeShell,
@@ -16,13 +15,6 @@ export type SaveGeneratedFileResult = {
   status: "saved" | "started" | "cancelled" | "failed";
   message: string;
   savedPath?: string;
-};
-
-type DesktopGeneratedFileSavePayload = {
-  success: boolean;
-  cancelled: boolean;
-  savedPath?: string | null;
-  message: string;
 };
 
 function resolveKindLabel(kindLabel: string | undefined) {
@@ -101,51 +93,8 @@ export async function saveGeneratedFile(
     });
   }
 
-  if (!isDesktopRuntimeAvailable()) {
-    return saveGeneratedFileWithBrowser({
-      ...input,
-      fileName,
-    });
-  }
-
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const result = await invoke<DesktopGeneratedFileSavePayload>(
-      "desktop_save_text_file",
-      {
-        input: {
-          contents: input.contents,
-          fileName,
-          dialogTitle: input.dialogTitle?.trim() || undefined,
-        },
-      },
-    );
-
-    if (result.success) {
-      return {
-        status: "saved",
-        message: result.message,
-        savedPath: result.savedPath ?? undefined,
-      };
-    }
-
-    if (result.cancelled) {
-      return {
-        status: "cancelled",
-        message: result.message || "已取消保存。",
-      };
-    }
-
-    return {
-      status: "failed",
-      message:
-        result.message ||
-        `${resolveKindLabel(input.kindLabel)}保存失败，请稍后再试。`,
-    };
-  } catch {
-    return saveGeneratedFileWithBrowser({
-      ...input,
-      fileName,
-    });
-  }
+  return saveGeneratedFileWithBrowser({
+    ...input,
+    fileName,
+  });
 }

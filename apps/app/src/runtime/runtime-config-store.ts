@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react";
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
 import { readNativeRuntimeConfig } from "./native-runtime";
 import { detectAppPlatform } from "./platform";
 import { normalizeAppRuntimeConfig, readInjectedRuntimeConfig, RUNTIME_CONFIG_STORAGE_KEY, type AppRuntimeConfig } from "./runtime-config";
@@ -9,7 +8,7 @@ const listeners = new Set<() => void>();
 let nativeRuntimeHydrated = false;
 const RUNTIME_CONFIG_UPDATED_AT_STORAGE_KEY =
   "yinjie-app-runtime-config-updated-at";
-let desktopRuntimeConfigNativeWriteQueue: Promise<void> = Promise.resolve();
+
 
 type PersistedRuntimeConfigState = {
   config: Partial<AppRuntimeConfig>;
@@ -131,69 +130,9 @@ function parsePersistedRuntimeConfigState(raw: string | null | undefined) {
   }
 }
 
-function queueDesktopRuntimeConfigWrite(state: PersistedRuntimeConfigState) {
-  if (!isDesktopRuntimeAvailable()) {
-    return;
-  }
-
-  const contents = JSON.stringify(state);
-  desktopRuntimeConfigNativeWriteQueue = desktopRuntimeConfigNativeWriteQueue
-    .catch(() => undefined)
-    .then(async () => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("desktop_write_runtime_config_store", {
-        contents,
-      });
-    })
-    .catch(() => undefined);
-}
-
-async function hydrateDesktopRuntimeConfigFromNative() {
+function hydrateDesktopRuntimeConfigFromNative() {
   const localState = readPersistedRuntimeConfigState();
-  if (!isDesktopRuntimeAvailable()) {
-    return hasPersistedRuntimeConfigData(localState) ? localState.config : null;
-  }
-
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const result = await invoke<{
-      exists: boolean;
-      contents?: string | null;
-    }>("desktop_read_runtime_config_store");
-
-    if (!result.exists) {
-      if (hasPersistedRuntimeConfigData(localState)) {
-        queueDesktopRuntimeConfigWrite(localState);
-      }
-      return hasPersistedRuntimeConfigData(localState) ? localState.config : null;
-    }
-
-    const nativeState = parsePersistedRuntimeConfigState(result.contents ?? null);
-    if (
-      getPersistedRuntimeConfigTimestamp(localState) >
-      getPersistedRuntimeConfigTimestamp(nativeState)
-    ) {
-      if (hasPersistedRuntimeConfigData(localState)) {
-        queueDesktopRuntimeConfigWrite(localState);
-      }
-      return hasPersistedRuntimeConfigData(localState) ? localState.config : null;
-    }
-
-    if (
-      getPersistedRuntimeConfigTimestamp(localState) ===
-        getPersistedRuntimeConfigTimestamp(nativeState) &&
-      hasPersistedRuntimeConfigData(localState) &&
-      !hasPersistedRuntimeConfigData(nativeState)
-    ) {
-      queueDesktopRuntimeConfigWrite(localState);
-      return localState.config;
-    }
-
-    writePersistedRuntimeConfigState(nativeState);
-    return hasPersistedRuntimeConfigData(nativeState) ? nativeState.config : null;
-  } catch {
-    return hasPersistedRuntimeConfigData(localState) ? localState.config : null;
-  }
+  return hasPersistedRuntimeConfigData(localState) ? localState.config : null;
 }
 
 function createInitialRuntimeConfig() {
@@ -254,7 +193,7 @@ export function setAppRuntimeConfig(nextConfig: Partial<AppRuntimeConfig>) {
     updatedAt,
   } satisfies PersistedRuntimeConfigState;
   writePersistedRuntimeConfigState(persistedState);
-  queueDesktopRuntimeConfigWrite(persistedState);
+
   if (previousApiBaseUrl !== runtimeConfig.apiBaseUrl || previousSocketBaseUrl !== runtimeConfig.socketBaseUrl) {
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event(APP_RUNTIME_SOCKET_CONFIG_CHANGE_EVENT));

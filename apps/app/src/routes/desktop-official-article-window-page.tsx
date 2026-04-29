@@ -26,11 +26,8 @@ import { buildDesktopContactsRouteHash } from "../features/desktop/contacts/desk
 import { resolveDesktopWindowReturnTarget } from "../lib/desktop-window-return-target";
 import {
   closeCurrentDesktopWindow,
-  DESKTOP_STANDALONE_WINDOW_NAVIGATE_EVENT,
   focusMainDesktopWindow,
   focusStandaloneDesktopWindow,
-  shouldNavigateCurrentWindow,
-  type DesktopStandaloneWindowNavigatePayload,
 } from "../runtime/desktop-windowing";
 import { openExternalUrl } from "../runtime/external-url";
 import { useAppRuntimeConfig } from "../runtime/runtime-config-store";
@@ -159,51 +156,7 @@ export function DesktopOfficialArticleWindowPage() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  useEffect(() => {
-    if (!nativeDesktopShell) {
-      return;
-    }
 
-    let cancelled = false;
-    let unlisten: (() => void) | null = null;
-
-    async function bindStandaloneWindowNavigation() {
-      try {
-        const { getCurrentWindow } = await import("@tauri-apps/api/window");
-        const currentWindow = getCurrentWindow();
-
-        unlisten =
-          await currentWindow.listen<DesktopStandaloneWindowNavigatePayload>(
-            DESKTOP_STANDALONE_WINDOW_NAVIGATE_EVENT,
-            ({ payload }) => {
-              const nextTarget = payload.targetPath.trim();
-              if (shouldNavigateCurrentWindow(nextTarget)) {
-                window.location.assign(nextTarget);
-                return;
-              }
-
-              if (typeof window !== "undefined") {
-                window.focus();
-              }
-            },
-          );
-
-        if (cancelled) {
-          unlisten?.();
-          unlisten = null;
-        }
-      } catch {
-        // Ignore event binding failures outside the native Tauri shell.
-      }
-    }
-
-    void bindStandaloneWindowNavigation();
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [nativeDesktopShell]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {

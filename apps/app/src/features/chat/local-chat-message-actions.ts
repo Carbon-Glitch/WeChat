@@ -1,4 +1,3 @@
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
 import { useEffect, useState } from "react";
 
 export type LocalChatMessageActionState = {
@@ -27,7 +26,7 @@ const EMPTY_STATE: LocalChatMessageActionState = {
   recalledMessageIds: [],
   reminders: [],
 };
-let localChatMessageActionsNativeWriteQueue: Promise<void> = Promise.resolve();
+
 
 export function readLocalChatMessageActionState(): LocalChatMessageActionState {
   if (typeof window === "undefined") {
@@ -155,9 +154,7 @@ export function useLocalChatMessageActionState() {
     let cancelled = false;
 
     const syncState = async () => {
-      const nextState = isDesktopRuntimeAvailable()
-        ? await hydrateLocalChatMessageActionStateFromNative()
-        : readLocalChatMessageActionState();
+      const nextState = readLocalChatMessageActionState();
       if (cancelled) {
         return;
       }
@@ -212,20 +209,12 @@ export function filterSearchableChatMessages<T extends { id: string }>(
   );
 }
 
-function writeState(
-  state: LocalChatMessageActionState,
-  options?: {
-    syncNative?: boolean;
-  },
-) {
+function writeState(state: LocalChatMessageActionState) {
   if (typeof window === "undefined") {
     return;
   }
 
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  if (options?.syncNative !== false) {
-    queueNativeLocalChatMessageActionStateWrite(state);
-  }
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }
 
@@ -264,66 +253,8 @@ function getLocalChatMessageActionStateTimestamp(
   return Number.isFinite(updatedAt) ? updatedAt : 0;
 }
 
-function queueNativeLocalChatMessageActionStateWrite(
-  state: LocalChatMessageActionState,
-) {
-  if (!isDesktopRuntimeAvailable()) {
-    return;
-  }
-
-  const contents = JSON.stringify(state);
-  localChatMessageActionsNativeWriteQueue =
-    localChatMessageActionsNativeWriteQueue
-      .catch(() => undefined)
-      .then(async () => {
-        const { invoke } = await import("@tauri-apps/api/core");
-        await invoke("desktop_write_chat_message_actions_store", {
-          contents,
-        });
-      })
-      .catch(() => undefined);
-}
-
-export async function hydrateLocalChatMessageActionStateFromNative() {
-  const localState = readLocalChatMessageActionState();
-  if (!isDesktopRuntimeAvailable()) {
-    return localState;
-  }
-
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const result = await invoke<{
-      exists: boolean;
-      contents?: string | null;
-    }>("desktop_read_chat_message_actions_store");
-
-    if (!result.exists) {
-      if (hasLocalChatMessageActionStateData(localState)) {
-        queueNativeLocalChatMessageActionStateWrite(localState);
-      }
-      return localState;
-    }
-
-    const nativeState = normalizeState(
-      result.contents ? (JSON.parse(result.contents) as Partial<LocalChatMessageActionState>) : undefined,
-    );
-    if (
-      getLocalChatMessageActionStateTimestamp(localState) >
-      getLocalChatMessageActionStateTimestamp(nativeState)
-    ) {
-      if (hasLocalChatMessageActionStateData(localState)) {
-        queueNativeLocalChatMessageActionStateWrite(localState);
-      }
-      return localState;
-    }
-
-    writeState(nativeState, {
-      syncNative: false,
-    });
-    return nativeState;
-  } catch {
-    return localState;
-  }
+export function hydrateLocalChatMessageActionStateFromNative() {
+  return readLocalChatMessageActionState();
 }
 
 function normalizeIdList(input: unknown) {

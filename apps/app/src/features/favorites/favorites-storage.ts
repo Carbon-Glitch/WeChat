@@ -1,11 +1,10 @@
 import type { FavoriteCategory, FavoriteRecord } from "@yinjie/contracts";
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
 
 export type DesktopFavoriteCategory = FavoriteCategory;
 export type DesktopFavoriteRecord = FavoriteRecord;
 
 const DESKTOP_FAVORITES_STORAGE_KEY = "yinjie-desktop-favorites";
-let desktopFavoritesNativeWriteQueue: Promise<void> = Promise.resolve();
+
 
 function getStorage() {
   if (typeof window === "undefined") {
@@ -57,29 +56,7 @@ function getLatestDesktopFavoriteTimestamp(favorites: DesktopFavoriteRecord[]) {
   }, 0);
 }
 
-function queueNativeDesktopFavoritesWrite(favorites: DesktopFavoriteRecord[]) {
-  if (!isDesktopRuntimeAvailable()) {
-    return;
-  }
-
-  const contents = JSON.stringify(favorites);
-  desktopFavoritesNativeWriteQueue = desktopFavoritesNativeWriteQueue
-    .catch(() => undefined)
-    .then(async () => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("desktop_write_favorites_store", {
-        contents,
-      });
-    })
-    .catch(() => undefined);
-}
-
-function writeDesktopFavorites(
-  favorites: DesktopFavoriteRecord[],
-  options?: {
-    syncNative?: boolean;
-  },
-) {
+function writeDesktopFavorites(favorites: DesktopFavoriteRecord[]) {
   const storage = getStorage();
   if (!storage) {
     return favorites;
@@ -89,10 +66,6 @@ function writeDesktopFavorites(
     storage.setItem(DESKTOP_FAVORITES_STORAGE_KEY, JSON.stringify(favorites));
   } else {
     storage.removeItem(DESKTOP_FAVORITES_STORAGE_KEY);
-  }
-
-  if (options?.syncNative !== false) {
-    queueNativeDesktopFavoritesWrite(favorites);
   }
 
   return favorites;
@@ -107,44 +80,8 @@ export function readDesktopFavorites() {
   return parseDesktopFavorites(storage.getItem(DESKTOP_FAVORITES_STORAGE_KEY));
 }
 
-export async function hydrateDesktopFavoritesFromNative() {
-  const localFavorites = readDesktopFavorites();
-  if (!isDesktopRuntimeAvailable()) {
-    return localFavorites;
-  }
-
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const result = await invoke<{
-      exists: boolean;
-      contents?: string | null;
-    }>("desktop_read_favorites_store");
-
-    if (!result.exists) {
-      if (localFavorites.length) {
-        queueNativeDesktopFavoritesWrite(localFavorites);
-      }
-      return localFavorites;
-    }
-
-    const nativeFavorites = parseDesktopFavorites(result.contents ?? null);
-    if (
-      getLatestDesktopFavoriteTimestamp(localFavorites) >
-      getLatestDesktopFavoriteTimestamp(nativeFavorites)
-    ) {
-      if (localFavorites.length) {
-        queueNativeDesktopFavoritesWrite(localFavorites);
-      }
-      return localFavorites;
-    }
-
-    writeDesktopFavorites(nativeFavorites, {
-      syncNative: false,
-    });
-    return nativeFavorites;
-  } catch {
-    return localFavorites;
-  }
+export function hydrateDesktopFavoritesFromNative() {
+  return readDesktopFavorites();
 }
 
 export function isDesktopFavorite(sourceId: string) {

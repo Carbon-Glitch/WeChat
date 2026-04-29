@@ -25,15 +25,10 @@ import { AvatarChip } from "../../components/avatar-chip";
 import { recordAppNavigation } from "../../lib/history-back";
 import { normalizePathname } from "../../lib/normalize-pathname";
 import { useAppRuntimeConfig } from "../../runtime/runtime-config-store";
-import {
-  DESKTOP_MAIN_WINDOW_NAVIGATE_EVENT,
-  shouldNavigateCurrentWindow,
-  type DesktopMainWindowNavigatePayload,
-} from "../../runtime/desktop-windowing";
 import { useWorldOwnerStore } from "../../store/world-owner-store";
 import { formatTimestamp } from "../../lib/format";
-import { hydrateDesktopFavoritesFromNative } from "../desktop/favorites/desktop-favorites-storage";
 import { buildDesktopChatThreadPath } from "../desktop/chat/desktop-chat-route-state";
+import { hydrateDesktopFavoritesFromNative } from "../desktop/favorites/desktop-favorites-storage";
 import {
   desktopBottomNavItems,
   desktopMoreMenuItems,
@@ -59,65 +54,6 @@ type DesktopWindowHandle = {
   toggleMaximize: () => Promise<void>;
 };
 
-async function resolveDesktopWindowHandle(): Promise<DesktopWindowHandle | null> {
-  try {
-    const [{ invoke }, { getCurrentWindow }] = await Promise.all([
-      import("@tauri-apps/api/core"),
-      import("@tauri-apps/api/window"),
-    ]);
-    const currentWindow = getCurrentWindow();
-
-    return {
-      close: async () => {
-        try {
-          await currentWindow.close();
-        } catch {
-          await invoke("desktop_window_close");
-        }
-      },
-      isMaximized: async () => {
-        try {
-          return await currentWindow.isMaximized();
-        } catch {
-          return await invoke<boolean>("desktop_window_is_maximized");
-        }
-      },
-      minimize: async () => {
-        try {
-          await currentWindow.minimize();
-        } catch {
-          await invoke("desktop_window_minimize");
-        }
-      },
-      onResized: async (handler) => {
-        try {
-          return await currentWindow.onResized(() => {
-            handler();
-          });
-        } catch {
-          return () => {};
-        }
-      },
-      startDragging: async () => {
-        try {
-          await currentWindow.startDragging();
-        } catch {
-          await invoke("desktop_window_drag");
-        }
-      },
-      toggleMaximize: async () => {
-        try {
-          await currentWindow.toggleMaximize();
-        } catch {
-          await invoke("desktop_window_toggle_maximize");
-        }
-      },
-    };
-  } catch {
-    return null;
-  }
-}
-
 export function DesktopShell({ children }: PropsWithChildren) {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -141,9 +77,8 @@ export function DesktopShell({ children }: PropsWithChildren) {
   const appTitle = runtimeConfig.publicAppName.trim() || "Yinjie";
   const baseUrl = runtimeConfig.apiBaseUrl;
   const nativeDesktopShell = runtimeConfig.appPlatform === "desktop";
-  const [desktopWindow, setDesktopWindow] =
-    useState<DesktopWindowHandle | null>(null);
-  const [isMaximized, setIsMaximized] = useState(false);
+  const [desktopWindow] = useState<DesktopWindowHandle | null>(null);
+  const [isMaximized] = useState(false);
   const [isOwnerCardOpen, setIsOwnerCardOpen] = useState(false);
   const [
     isOpeningActionOperatorConversation,
@@ -222,49 +157,8 @@ export function DesktopShell({ children }: PropsWithChildren) {
     if (!nativeDesktopShell) {
       setFavoritesStoreReady(true);
       setLockStoreReady(true);
-      setDesktopWindow(null);
-      setIsMaximized(false);
       return;
     }
-
-    let cancelled = false;
-    let unlistenResize: (() => void) | null = null;
-
-    async function bindDesktopWindow() {
-      const currentWindow = await resolveDesktopWindowHandle();
-
-      if (cancelled || !currentWindow) {
-        return;
-      }
-
-      setDesktopWindow(currentWindow);
-
-      const syncMaximizedState = async () => {
-        try {
-          const nextValue = await currentWindow.isMaximized();
-          if (!cancelled) {
-            setIsMaximized(nextValue);
-          }
-        } catch {
-          if (!cancelled) {
-            setIsMaximized(false);
-          }
-        }
-      };
-
-      await syncMaximizedState();
-      unlistenResize = await currentWindow.onResized(() => {
-        void syncMaximizedState();
-      });
-    }
-
-    void bindDesktopWindow();
-
-    return () => {
-      cancelled = true;
-      setDesktopWindow(null);
-      unlistenResize?.();
-    };
   }, [nativeDesktopShell]);
 
   useEffect(() => {
@@ -334,50 +228,7 @@ export function DesktopShell({ children }: PropsWithChildren) {
     };
   }, [nativeDesktopShell]);
 
-  useEffect(() => {
-    if (!nativeDesktopShell) {
-      return;
-    }
 
-    let cancelled = false;
-    let unlisten: (() => void) | null = null;
-
-    async function bindMainWindowNavigation() {
-      try {
-        const { getCurrentWindow } = await import("@tauri-apps/api/window");
-        const currentWindow = getCurrentWindow();
-
-        unlisten = await currentWindow.listen<DesktopMainWindowNavigatePayload>(
-          DESKTOP_MAIN_WINDOW_NAVIGATE_EVENT,
-          ({ payload }) => {
-            const nextTarget = payload.targetPath?.trim();
-            if (nextTarget && shouldNavigateCurrentWindow(nextTarget)) {
-              window.location.assign(nextTarget);
-              return;
-            }
-
-            if (typeof window !== "undefined") {
-              window.focus();
-            }
-          },
-        );
-
-        if (cancelled) {
-          unlisten?.();
-          unlisten = null;
-        }
-      } catch {
-        // Ignore event binding failures outside the native Tauri shell.
-      }
-    }
-
-    void bindMainWindowNavigation();
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [nativeDesktopShell]);
 
   useEffect(() => {
     setIsMoreMenuOpen(false);

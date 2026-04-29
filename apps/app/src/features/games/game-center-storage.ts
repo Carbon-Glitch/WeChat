@@ -1,5 +1,3 @@
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
-
 export type GameCenterStoredState = {
   activeGameId: string | null;
   recentGameIds: string[];
@@ -16,7 +14,7 @@ export type GameCenterStoredState = {
 
 const GAME_CENTER_STORAGE_KEY = "yinjie-game-center-state";
 const MAX_RECENT_GAMES = 6;
-let gameCenterNativeWriteQueue: Promise<void> = Promise.resolve();
+
 
 function getStorage() {
   if (typeof window === "undefined") {
@@ -141,23 +139,6 @@ function getLatestGameCenterTimestamp(state: GameCenterStoredState) {
   }, 0);
 }
 
-function queueNativeGameCenterStateWrite(state: GameCenterStoredState) {
-  if (!isDesktopRuntimeAvailable()) {
-    return;
-  }
-
-  const contents = JSON.stringify(state);
-  gameCenterNativeWriteQueue = gameCenterNativeWriteQueue
-    .catch(() => undefined)
-    .then(async () => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("desktop_write_game_center_store", {
-        contents,
-      });
-    })
-    .catch(() => undefined);
-}
-
 export function readGameCenterState() {
   const storage = getStorage();
   if (!storage) {
@@ -167,56 +148,18 @@ export function readGameCenterState() {
   return parseGameCenterState(storage.getItem(GAME_CENTER_STORAGE_KEY));
 }
 
-export function writeGameCenterState(
-  state: GameCenterStoredState,
-  options?: {
-    syncNative?: boolean;
-  },
-) {
+export function writeGameCenterState(state: GameCenterStoredState) {
   const storage = getStorage();
   if (!storage) {
     return state;
   }
 
   storage.setItem(GAME_CENTER_STORAGE_KEY, JSON.stringify(state));
-  if (options?.syncNative !== false) {
-    queueNativeGameCenterStateWrite(state);
-  }
-
   return state;
 }
 
-export async function hydrateGameCenterStateFromNative() {
-  const localState = readGameCenterState();
-  if (!isDesktopRuntimeAvailable()) {
-    return localState;
-  }
-
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const result = await invoke<{
-      exists: boolean;
-      contents?: string | null;
-    }>("desktop_read_game_center_store");
-
-    if (!result.exists) {
-      queueNativeGameCenterStateWrite(localState);
-      return localState;
-    }
-
-    const nativeState = parseGameCenterState(result.contents ?? null);
-    if (getLatestGameCenterTimestamp(localState) > getLatestGameCenterTimestamp(nativeState)) {
-      queueNativeGameCenterStateWrite(localState);
-      return localState;
-    }
-
-    writeGameCenterState(nativeState, {
-      syncNative: false,
-    });
-    return nativeState;
-  } catch {
-    return localState;
-  }
+export function hydrateGameCenterStateFromNative() {
+  return readGameCenterState();
 }
 
 export function markGameOpened(

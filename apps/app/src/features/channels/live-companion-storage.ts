@@ -1,5 +1,3 @@
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
-
 export type LiveDraft = {
   title: string;
   topic: string;
@@ -32,7 +30,7 @@ type LiveCompanionStore = {
 const LIVE_DRAFT_STORAGE_KEY = "yinjie-desktop-live-companion-draft";
 const LIVE_HISTORY_STORAGE_KEY = "yinjie-desktop-live-companion-history";
 const MAX_LIVE_HISTORY = 12;
-let liveCompanionNativeWriteQueue: Promise<void> = Promise.resolve();
+
 
 export const defaultLiveDraft: LiveDraft = {
   title: "",
@@ -209,29 +207,7 @@ function readLocalLiveCompanionStore(): LiveCompanionStore {
   };
 }
 
-function queueNativeLiveCompanionStoreWrite(store: LiveCompanionStore) {
-  if (!isDesktopRuntimeAvailable()) {
-    return;
-  }
-
-  const contents = JSON.stringify(store);
-  liveCompanionNativeWriteQueue = liveCompanionNativeWriteQueue
-    .catch(() => undefined)
-    .then(async () => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("desktop_write_live_companion_store", {
-        contents,
-      });
-    })
-    .catch(() => undefined);
-}
-
-function writeLiveCompanionStoreToLocal(
-  store: LiveCompanionStore,
-  options?: {
-    syncNative?: boolean;
-  },
-) {
+function writeLiveCompanionStoreToLocal(store: LiveCompanionStore) {
   const storage = getStorage();
   if (!storage) {
     return store;
@@ -247,10 +223,6 @@ function writeLiveCompanionStoreToLocal(
     storage.setItem(LIVE_HISTORY_STORAGE_KEY, JSON.stringify(store.history));
   } else {
     storage.removeItem(LIVE_HISTORY_STORAGE_KEY);
-  }
-
-  if (options?.syncNative !== false) {
-    queueNativeLiveCompanionStoreWrite(store);
   }
 
   return store;
@@ -282,49 +254,8 @@ export function writeLiveHistory(history: LiveSessionRecord[]) {
   return nextStore.history;
 }
 
-export async function hydrateLiveCompanionFromNative() {
-  const localStore = readLocalLiveCompanionStore();
-  if (!isDesktopRuntimeAvailable()) {
-    return localStore;
-  }
-
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const result = await invoke<{
-      exists: boolean;
-      contents?: string | null;
-    }>("desktop_read_live_companion_store");
-
-    if (!result.exists) {
-      if (hasLiveCompanionStoreData(localStore)) {
-        queueNativeLiveCompanionStoreWrite(localStore);
-      }
-      return localStore;
-    }
-
-    const nativeStore = parseLiveCompanionStore(result.contents ?? null);
-    const shouldPreferLocal =
-      (!hasLiveCompanionStoreData(nativeStore) &&
-        hasLiveCompanionStoreData(localStore)) ||
-      (hasLiveDraftChanges(localStore.draft) &&
-        !hasLiveDraftChanges(nativeStore.draft)) ||
-      getLatestLiveHistoryTimestamp(localStore.history) >
-        getLatestLiveHistoryTimestamp(nativeStore.history);
-
-    if (shouldPreferLocal) {
-      if (hasLiveCompanionStoreData(localStore)) {
-        queueNativeLiveCompanionStoreWrite(localStore);
-      }
-      return localStore;
-    }
-
-    writeLiveCompanionStoreToLocal(nativeStore, {
-      syncNative: false,
-    });
-    return nativeStore;
-  } catch {
-    return localStore;
-  }
+export function hydrateLiveCompanionFromNative() {
+  return readLocalLiveCompanionStore();
 }
 
 export function startLocalLiveSession(input: {

@@ -1,4 +1,3 @@
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
 import {
   isNativeMobileBridgeAvailable,
   openExternalUrl as openExternalUrlWithMobileBridge,
@@ -21,16 +20,6 @@ export async function openExternalUrl(url: string) {
 
   if (isNativeMobileBridgeAvailable()) {
     return openExternalUrlWithMobileBridge(normalizedUrl);
-  }
-
-  if (isDesktopRuntimeAvailable()) {
-    try {
-      const { openUrl } = await import("@tauri-apps/plugin-opener");
-      await openUrl(normalizedUrl);
-      return true;
-    } catch {
-      return openExternalUrlWithBrowser(normalizedUrl);
-    }
   }
 
   return openExternalUrlWithBrowser(normalizedUrl);

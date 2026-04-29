@@ -1,5 +1,3 @@
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
-
 export type DesktopFeedbackCategory =
   | "bug"
   | "interaction"
@@ -33,7 +31,7 @@ type DesktopFeedbackStore = {
 const DESKTOP_FEEDBACK_DRAFT_KEY = "yinjie-desktop-feedback-draft";
 const DESKTOP_FEEDBACK_HISTORY_KEY = "yinjie-desktop-feedback-history";
 const MAX_DESKTOP_FEEDBACK_HISTORY = 12;
-let desktopFeedbackNativeWriteQueue: Promise<void> = Promise.resolve();
+
 
 export const defaultDesktopFeedbackDraft: DesktopFeedbackDraft = {
   category: "bug",
@@ -203,12 +201,7 @@ function readLocalDesktopFeedbackStore(): DesktopFeedbackStore {
   };
 }
 
-function writeDesktopFeedbackStoreToLocal(
-  store: DesktopFeedbackStore,
-  options?: {
-    syncNative?: boolean;
-  },
-) {
+function writeDesktopFeedbackStoreToLocal(store: DesktopFeedbackStore) {
   const storage = getStorage();
   if (!storage) {
     return store;
@@ -226,28 +219,7 @@ function writeDesktopFeedbackStoreToLocal(
     storage.removeItem(DESKTOP_FEEDBACK_HISTORY_KEY);
   }
 
-  if (options?.syncNative !== false) {
-    queueNativeDesktopFeedbackStoreWrite(store);
-  }
-
   return store;
-}
-
-function queueNativeDesktopFeedbackStoreWrite(store: DesktopFeedbackStore) {
-  if (!isDesktopRuntimeAvailable()) {
-    return;
-  }
-
-  const contents = JSON.stringify(store);
-  desktopFeedbackNativeWriteQueue = desktopFeedbackNativeWriteQueue
-    .catch(() => undefined)
-    .then(async () => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("desktop_write_feedback_store", {
-        contents,
-      });
-    })
-    .catch(() => undefined);
 }
 
 export function readDesktopFeedbackDraft() {
@@ -275,49 +247,8 @@ export function readDesktopFeedbackHistory() {
   return readLocalDesktopFeedbackStore().history;
 }
 
-export async function hydrateDesktopFeedbackFromNative() {
-  const localStore = readLocalDesktopFeedbackStore();
-  if (!isDesktopRuntimeAvailable()) {
-    return localStore;
-  }
-
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const result = await invoke<{
-      exists: boolean;
-      contents?: string | null;
-    }>("desktop_read_feedback_store");
-
-    if (!result.exists) {
-      if (hasDesktopFeedbackStoreData(localStore)) {
-        queueNativeDesktopFeedbackStoreWrite(localStore);
-      }
-      return localStore;
-    }
-
-    const nativeStore = parseDesktopFeedbackStore(result.contents ?? null);
-    const shouldPreferLocal =
-      (!hasDesktopFeedbackStoreData(nativeStore) &&
-        hasDesktopFeedbackStoreData(localStore)) ||
-      (hasDesktopFeedbackDraftChanges(localStore.draft) &&
-        !hasDesktopFeedbackDraftChanges(nativeStore.draft)) ||
-      getLatestDesktopFeedbackHistoryTimestamp(localStore.history) >
-        getLatestDesktopFeedbackHistoryTimestamp(nativeStore.history);
-
-    if (shouldPreferLocal) {
-      if (hasDesktopFeedbackStoreData(localStore)) {
-        queueNativeDesktopFeedbackStoreWrite(localStore);
-      }
-      return localStore;
-    }
-
-    writeDesktopFeedbackStoreToLocal(nativeStore, {
-      syncNative: false,
-    });
-    return nativeStore;
-  } catch {
-    return localStore;
-  }
+export function hydrateDesktopFeedbackFromNative() {
+  return readLocalDesktopFeedbackStore();
 }
 
 export function pushDesktopFeedbackRecord(

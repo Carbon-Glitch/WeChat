@@ -1,5 +1,3 @@
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
-
 export type DesktopLockSnapshot = {
   passcodeDigest: string | null;
   passcodeLength: number | null;
@@ -14,7 +12,7 @@ const defaultDesktopLockSnapshot: DesktopLockSnapshot = {
   isLocked: false,
   lockedAt: null,
 };
-let desktopLockNativeWriteQueue: Promise<void> = Promise.resolve();
+
 
 function getStorage() {
   if (typeof window === "undefined") {
@@ -84,29 +82,7 @@ function getDesktopLockSnapshotTimestamp(snapshot: DesktopLockSnapshot) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function queueNativeDesktopLockSnapshotWrite(snapshot: DesktopLockSnapshot) {
-  if (!isDesktopRuntimeAvailable()) {
-    return;
-  }
-
-  const contents = JSON.stringify(snapshot);
-  desktopLockNativeWriteQueue = desktopLockNativeWriteQueue
-    .catch(() => undefined)
-    .then(async () => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("desktop_write_lock_store", {
-        contents,
-      });
-    })
-    .catch(() => undefined);
-}
-
-function writeSnapshot(
-  snapshot: DesktopLockSnapshot,
-  options?: {
-    syncNative?: boolean;
-  },
-) {
+function writeSnapshot(snapshot: DesktopLockSnapshot) {
   const storage = getStorage();
   if (!storage) {
     return snapshot;
@@ -116,10 +92,6 @@ function writeSnapshot(
     storage.setItem(DESKTOP_LOCK_STORAGE_KEY, JSON.stringify(snapshot));
   } else {
     storage.removeItem(DESKTOP_LOCK_STORAGE_KEY);
-  }
-
-  if (options?.syncNative !== false) {
-    queueNativeDesktopLockSnapshotWrite(snapshot);
   }
 
   return snapshot;
@@ -135,47 +107,8 @@ export function readDesktopLockSnapshot(): DesktopLockSnapshot {
   return parseDesktopLockSnapshot(raw);
 }
 
-export async function hydrateDesktopLockSnapshotFromNative() {
-  const localSnapshot = readDesktopLockSnapshot();
-  if (!isDesktopRuntimeAvailable()) {
-    return localSnapshot;
-  }
-
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const result = await invoke<{
-      exists: boolean;
-      contents?: string | null;
-    }>("desktop_read_lock_store");
-
-    if (!result.exists) {
-      if (hasDesktopLockSnapshotData(localSnapshot)) {
-        queueNativeDesktopLockSnapshotWrite(localSnapshot);
-      }
-      return localSnapshot;
-    }
-
-    const nativeSnapshot = parseDesktopLockSnapshot(result.contents ?? null);
-    const shouldPreferLocal =
-      (!hasDesktopLockSnapshotData(nativeSnapshot) &&
-        hasDesktopLockSnapshotData(localSnapshot)) ||
-      getDesktopLockSnapshotTimestamp(localSnapshot) >
-        getDesktopLockSnapshotTimestamp(nativeSnapshot);
-
-    if (shouldPreferLocal) {
-      if (hasDesktopLockSnapshotData(localSnapshot)) {
-        queueNativeDesktopLockSnapshotWrite(localSnapshot);
-      }
-      return localSnapshot;
-    }
-
-    writeSnapshot(nativeSnapshot, {
-      syncNative: false,
-    });
-    return nativeSnapshot;
-  } catch {
-    return localSnapshot;
-  }
+export function hydrateDesktopLockSnapshotFromNative() {
+  return readDesktopLockSnapshot();
 }
 
 export function saveDesktopLockPasscode(passcode: string) {

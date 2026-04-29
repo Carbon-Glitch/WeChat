@@ -1,5 +1,3 @@
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
-
 export type GroupInviteDeliveryRecord = {
   conversationId: string;
   conversationPath: string;
@@ -42,7 +40,7 @@ const GROUP_INVITE_DELIVERY_STORAGE_KEY = "yinjie-group-invite-delivery";
 const GROUP_INVITE_DELIVERY_TARGETS_STORAGE_KEY =
   "yinjie-group-invite-delivery-targets";
 const GROUP_INVITE_REOPEN_STORAGE_KEY = "yinjie-group-invite-reopen";
-let groupInviteNativeWriteQueue: Promise<void> = Promise.resolve();
+
 
 function getStorage() {
   if (typeof window === "undefined") {
@@ -261,30 +259,8 @@ function getLatestGroupInviteDeliveryStoreTimestamp(
   );
 }
 
-function queueNativeGroupInviteDeliveryStoreWrite(
-  store: GroupInviteDeliveryStore,
-) {
-  if (!isDesktopRuntimeAvailable()) {
-    return;
-  }
-
-  const contents = JSON.stringify(store);
-  groupInviteNativeWriteQueue = groupInviteNativeWriteQueue
-    .catch(() => undefined)
-    .then(async () => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("desktop_write_group_invite_store", {
-        contents,
-      });
-    })
-    .catch(() => undefined);
-}
-
 function writeGroupInviteDeliveryStoreToLocal(
   store: GroupInviteDeliveryStore,
-  options?: {
-    syncNative?: boolean;
-  },
 ) {
   const storage = getStorage();
   if (!storage) {
@@ -318,10 +294,6 @@ function writeGroupInviteDeliveryStoreToLocal(
     storage.removeItem(GROUP_INVITE_REOPEN_STORAGE_KEY);
   }
 
-  if (options?.syncNative !== false) {
-    queueNativeGroupInviteDeliveryStoreWrite(store);
-  }
-
   return store;
 }
 
@@ -337,46 +309,8 @@ function readAllGroupInviteReopenRecords() {
   return readLocalGroupInviteDeliveryStore().reopenRecords;
 }
 
-export async function hydrateGroupInviteDeliveryFromNative() {
-  const localStore = readLocalGroupInviteDeliveryStore();
-  if (!isDesktopRuntimeAvailable()) {
-    return;
-  }
-
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const result = await invoke<{
-      exists: boolean;
-      contents?: string | null;
-    }>("desktop_read_group_invite_store");
-
-    if (!result.exists) {
-      if (hasGroupInviteDeliveryStoreData(localStore)) {
-        queueNativeGroupInviteDeliveryStoreWrite(localStore);
-      }
-      return;
-    }
-
-    const nativeStore = parseGroupInviteDeliveryStore(result.contents ?? null);
-    const shouldPreferLocal =
-      (!hasGroupInviteDeliveryStoreData(nativeStore) &&
-        hasGroupInviteDeliveryStoreData(localStore)) ||
-      getLatestGroupInviteDeliveryStoreTimestamp(localStore) >
-        getLatestGroupInviteDeliveryStoreTimestamp(nativeStore);
-
-    if (shouldPreferLocal) {
-      if (hasGroupInviteDeliveryStoreData(localStore)) {
-        queueNativeGroupInviteDeliveryStoreWrite(localStore);
-      }
-      return;
-    }
-
-    writeGroupInviteDeliveryStoreToLocal(nativeStore, {
-      syncNative: false,
-    });
-  } catch {
-    return;
-  }
+export function hydrateGroupInviteDeliveryFromNative() {
+  return readLocalGroupInviteDeliveryStore();
 }
 
 export function readGroupInviteDeliveryRecord(groupId: string) {

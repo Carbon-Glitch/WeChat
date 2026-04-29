@@ -1,8 +1,6 @@
-import { isDesktopRuntimeAvailable } from "@yinjie/ui";
-
 const RECENT_STICKERS_STORAGE_KEY = "yinjie.chat.recent-stickers";
 const RECENT_STICKERS_LIMIT = 20;
-let recentStickersNativeWriteQueue: Promise<void> = Promise.resolve();
+
 
 export type RecentStickerItem = {
   sourceType?: "builtin" | "custom";
@@ -64,29 +62,7 @@ function getLatestRecentStickerTimestamp(items: RecentStickerItem[]) {
   );
 }
 
-function queueNativeRecentStickersWrite(items: RecentStickerItem[]) {
-  if (!isDesktopRuntimeAvailable()) {
-    return;
-  }
-
-  const contents = JSON.stringify(items);
-  recentStickersNativeWriteQueue = recentStickersNativeWriteQueue
-    .catch(() => undefined)
-    .then(async () => {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("desktop_write_recent_stickers_store", {
-        contents,
-      });
-    })
-    .catch(() => undefined);
-}
-
-function writeRecentStickers(
-  items: RecentStickerItem[],
-  options?: {
-    syncNative?: boolean;
-  },
-) {
+function writeRecentStickers(items: RecentStickerItem[]) {
   if (typeof window === "undefined") {
     return items;
   }
@@ -98,10 +74,6 @@ function writeRecentStickers(
     );
   } else {
     window.localStorage.removeItem(RECENT_STICKERS_STORAGE_KEY);
-  }
-
-  if (options?.syncNative !== false) {
-    queueNativeRecentStickersWrite(items);
   }
 
   return items;
@@ -163,42 +135,6 @@ export function removeRecentSticker(input: {
   return next;
 }
 
-export async function hydrateRecentStickersFromNative() {
-  const localItems = readRecentStickersFromLocal();
-  if (!isDesktopRuntimeAvailable()) {
-    return localItems;
-  }
-
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    const result = await invoke<{
-      exists: boolean;
-      contents?: string | null;
-    }>("desktop_read_recent_stickers_store");
-
-    if (!result.exists) {
-      if (localItems.length) {
-        queueNativeRecentStickersWrite(localItems);
-      }
-      return localItems;
-    }
-
-    const nativeItems = parseRecentStickerItems(result.contents ?? null);
-    if (
-      getLatestRecentStickerTimestamp(localItems) >
-      getLatestRecentStickerTimestamp(nativeItems)
-    ) {
-      if (localItems.length) {
-        queueNativeRecentStickersWrite(localItems);
-      }
-      return localItems;
-    }
-
-    writeRecentStickers(nativeItems, {
-      syncNative: false,
-    });
-    return nativeItems;
-  } catch {
-    return localItems;
-  }
+export function hydrateRecentStickersFromNative() {
+  return readRecentStickersFromLocal();
 }
