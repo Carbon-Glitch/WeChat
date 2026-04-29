@@ -2587,15 +2587,17 @@ export class AiOrchestratorService {
           characterId: profile.characterId,
           label: `${sceneKey} generation`,
           request: (client, activeProvider) =>
-            client.chat.completions.create({
-              model: activeProvider.model,
-              messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: taskPrompts[attempt] },
-              ],
-              max_tokens: sceneKey === 'channel_post' ? 220 : 170,
-              temperature: attempt === 0 ? 0.9 : 0.72,
-            }),
+            client.chat.completions.create(
+              this.withProviderChatOptions(activeProvider, {
+                model: activeProvider.model,
+                messages: [
+                  { role: 'system' as const, content: systemPrompt },
+                  { role: 'user' as const, content: taskPrompts[attempt] },
+                ],
+                max_tokens: sceneKey === 'channel_post' ? 220 : 170,
+                temperature: attempt === 0 ? 0.9 : 0.72,
+              }),
+            ),
         });
 
         const text = sanitizeAiText(
@@ -2645,15 +2647,20 @@ export class AiOrchestratorService {
         characterId: profile.characterId,
         label: 'moment generation',
         request: (client, activeProvider) =>
-          client.chat.completions.create({
-            model: activeProvider.model,
-            messages: [
-              { role: 'system', content: promptRequest.systemPrompt },
-              { role: 'user', content: userPrompts[attempt] },
-            ],
-            max_tokens: 180,
-            temperature: attempt === 0 ? 0.9 : 0.75,
-          }),
+          client.chat.completions.create(
+            this.withProviderChatOptions(activeProvider, {
+              model: activeProvider.model,
+              messages: [
+                {
+                  role: 'system' as const,
+                  content: promptRequest.systemPrompt,
+                },
+                { role: 'user' as const, content: userPrompts[attempt] },
+              ],
+              max_tokens: 180,
+              temperature: attempt === 0 ? 0.9 : 0.75,
+            }),
+          ),
       });
 
       const text = sanitizeAiText(response.choices[0]?.message?.content ?? '');
@@ -2955,13 +2962,15 @@ export class AiOrchestratorService {
         characterId: input.characterId ?? resolvedUsageContext.characterId,
         label: 'chat turn semantics',
         request: (client, provider) =>
-          client.chat.completions.create({
-            model: provider.model,
-            messages: [{ role: 'user', content: prompt }],
-            max_tokens: 260,
-            temperature: 0.1,
-            response_format: { type: 'json_object' },
-          }),
+          client.chat.completions.create(
+            this.withProviderChatOptions(provider, {
+              model: provider.model,
+              messages: [{ role: 'user' as const, content: prompt }],
+              max_tokens: 260,
+              temperature: 0.1,
+              response_format: { type: 'json_object' as const },
+            }),
+          ),
       });
 
       const raw = response.choices[0]?.message?.content ?? '{}';
@@ -3014,12 +3023,14 @@ export class AiOrchestratorService {
         characterId: profile.characterId,
         label: 'memory compression',
         request: (client, provider) =>
-          client.chat.completions.create({
-            model: provider.model,
-            messages: [{ role: 'user', content: prompt }],
-            max_tokens: 200,
-            temperature: 0.3,
-          }),
+          client.chat.completions.create(
+            this.withProviderChatOptions(provider, {
+              model: provider.model,
+              messages: [{ role: 'user' as const, content: prompt }],
+              max_tokens: 200,
+              temperature: 0.3,
+            }),
+          ),
       });
 
       return sanitizeAiText(response.choices[0]?.message?.content ?? '');
@@ -3055,12 +3066,14 @@ export class AiOrchestratorService {
         characterId: resolvedUsageContext.characterId,
         label: 'core memory extraction',
         request: (client, provider) =>
-          client.chat.completions.create({
-            model: provider.model,
-            messages: [{ role: 'user', content: prompt }],
-            max_tokens: 300,
-            temperature: 0.3,
-          }),
+          client.chat.completions.create(
+            this.withProviderChatOptions(provider, {
+              model: provider.model,
+              messages: [{ role: 'user' as const, content: prompt }],
+              max_tokens: 300,
+              temperature: 0.3,
+            }),
+          ),
       });
 
       return sanitizeAiText(response.choices[0]?.message?.content ?? '');
@@ -3104,13 +3117,15 @@ export class AiOrchestratorService {
         characterId: resolvedUsageContext.characterId,
         label: 'intent classification',
         request: (client, provider) =>
-          client.chat.completions.create({
-            model: provider.model,
-            messages: [{ role: 'user', content: prompt }],
-            max_tokens: 200,
-            temperature: 0.1,
-            response_format: { type: 'json_object' },
-          }),
+          client.chat.completions.create(
+            this.withProviderChatOptions(provider, {
+              model: provider.model,
+              messages: [{ role: 'user' as const, content: prompt }],
+              max_tokens: 200,
+              temperature: 0.1,
+              response_format: { type: 'json_object' as const },
+            }),
+          ),
       });
 
       const raw = response.choices[0]?.message?.content ?? '{}';

@@ -377,6 +377,36 @@ export class InferenceService implements OnModuleInit {
     });
   }
 
+  private isKimiProvider(input: {
+    endpoint?: string | null;
+    model?: string | null;
+  }) {
+    return (
+      /moonshot|kimi/i.test(input.endpoint ?? '') ||
+      /(^|[-_/])kimi[-_/]|kimi-/i.test(input.model ?? '')
+    );
+  }
+
+  private withProviderChatOptions<
+    T extends OpenAI.Chat.ChatCompletionCreateParamsNonStreaming,
+  >(
+    provider: { endpoint?: string | null; model?: string | null },
+    params: T,
+  ): T {
+    if (!this.isKimiProvider(provider)) {
+      return params;
+    }
+
+    const normalized = { ...params } as Record<string, unknown>;
+    delete normalized.temperature;
+    delete normalized.top_p;
+    delete normalized.presence_penalty;
+    delete normalized.frequency_penalty;
+    delete normalized.n;
+    normalized.thinking = { type: 'disabled' };
+    return normalized as T;
+  }
+
   private async seedModelCatalog() {
     const existingEntries = await this.modelCatalogRepo.find();
     const existingById = new Map(
@@ -1119,12 +1149,14 @@ export class InferenceService implements OnModuleInit {
     model: string;
   }) {
     const client = this.buildProviderClient(payload);
-    await client.chat.completions.create({
-      model: payload.model,
-      messages: [{ role: 'user', content: 'ping' }],
-      max_tokens: 1,
-      temperature: 0,
-    });
+    await client.chat.completions.create(
+      this.withProviderChatOptions(payload, {
+        model: payload.model,
+        messages: [{ role: 'user' as const, content: 'ping' }],
+        max_tokens: 1,
+        temperature: 0,
+      }),
+    );
   }
 
   private async testTranscriptionProviderConnection(payload: {
@@ -1578,12 +1610,14 @@ export class InferenceService implements OnModuleInit {
         temperature: 0,
       });
     } else {
-      await client.chat.completions.create({
-        model: provider.model,
-        messages: [{ role: 'user', content: prompt }],
-        max_tokens: 8,
-        temperature: 0,
-      });
+      await client.chat.completions.create(
+        this.withProviderChatOptions(provider, {
+          model: provider.model,
+          messages: [{ role: 'user' as const, content: prompt }],
+          max_tokens: 8,
+          temperature: 0,
+        }),
+      );
     }
 
     return this.buildDiagnosticResult('text', provider, startedAt, {
@@ -1645,26 +1679,28 @@ export class InferenceService implements OnModuleInit {
         temperature: 0,
       });
     } else {
-      await client.chat.completions.create({
-        model: provider.model,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: prompt },
-              {
-                type: 'image_url',
-                image_url: {
-                  url: IMAGE_INPUT_PROBE_DATA_URL,
-                  detail: 'low',
+      await client.chat.completions.create(
+        this.withProviderChatOptions(provider, {
+          model: provider.model,
+          messages: [
+            {
+              role: 'user' as const,
+              content: [
+                { type: 'text' as const, text: prompt },
+                {
+                  type: 'image_url' as const,
+                  image_url: {
+                    url: IMAGE_INPUT_PROBE_DATA_URL,
+                    detail: 'low' as const,
+                  },
                 },
-              },
-            ],
-          },
-        ],
-        max_tokens: 32,
-        temperature: 0,
-      });
+              ],
+            },
+          ],
+          max_tokens: 32,
+          temperature: 0,
+        }),
+      );
     }
 
     return this.buildDiagnosticResult('image_input', provider, startedAt, {
@@ -1774,29 +1810,31 @@ export class InferenceService implements OnModuleInit {
           apiKey: candidateProvider.apiKey,
           model: candidateProvider.model,
         });
-        const response = await client.chat.completions.create({
-          model: candidateProvider.model,
-          messages: [
-            {
-              role: 'user',
-              content: [
-                {
-                  type: 'text',
-                  text: input.prompt?.trim() || AUDIO_INPUT_PROBE_PROMPT,
-                },
-                {
-                  type: 'input_audio',
-                  input_audio: {
-                    data: probeBuffer.toString('base64'),
-                    format: 'mp3',
+        const response = await client.chat.completions.create(
+          this.withProviderChatOptions(candidateProvider, {
+            model: candidateProvider.model,
+            messages: [
+              {
+                role: 'user' as const,
+                content: [
+                  {
+                    type: 'text' as const,
+                    text: input.prompt?.trim() || AUDIO_INPUT_PROBE_PROMPT,
                   },
-                },
-              ],
-            },
-          ],
-          max_tokens: 32,
-          temperature: 0,
-        });
+                  {
+                    type: 'input_audio' as const,
+                    input_audio: {
+                      data: probeBuffer.toString('base64'),
+                      format: 'mp3' as const,
+                    },
+                  },
+                ],
+              },
+            ],
+            max_tokens: 32,
+            temperature: 0,
+          }),
+        );
         const replyText = extractChatCompletionTextContent(
           response.choices[0]?.message?.content,
         );
