@@ -200,6 +200,15 @@ export type StructuredReplyBeat =
       prompt: string;
       caption?: string;
       shareKind?: StructuredImageShareKind;
+    }
+  | {
+      kind: 'pause';
+      durationMs: number;
+      reason?: 'thinking' | 'hesitating' | 'reading' | 'reacting' | 'typing';
+    }
+  | {
+      kind: 'think';
+      text: string;
     };
 
 export interface StructuredReplyPlan {

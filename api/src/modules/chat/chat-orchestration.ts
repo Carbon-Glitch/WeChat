@@ -51,6 +51,8 @@ export type ChatOrchestrationContext = {
   hasExplicitRichReply?: boolean;
   deliveryCue?: StructuredDeliveryCue;
   now?: Date;
+  activeHoursStart?: number | null;
+  activeHoursEnd?: number | null;
 };
 
 export type CharacterOrchestrationTraits = {
@@ -68,6 +70,12 @@ type TypingConfig = {
   minMs: number;
   maxMs: number;
   stickerMs: number;
+};
+
+export type DeliveryPauseBeat = {
+  kind: 'pause';
+  durationMs: number;
+  reason?: 'thinking' | 'hesitating' | 'reading' | 'reacting' | 'typing';
 };
 
 export type ChatReplyDeliveryPlan = {
@@ -93,6 +101,8 @@ export type ChatReplyDeliveryPlan = {
     delayMs: number;
     suggestedText?: string;
   };
+  /** Agentic beats: 由LLM直接控制的动作节拍，优先于机械切分 */
+  deliveryBeats?: DeliveryPauseBeat[];
 };
 
 type TimelineMessage = Pick<Message, 'type' | 'text'>;
@@ -119,6 +129,22 @@ export async function runChatDeliveryTimeline<
   }
 
   if (input.messages.length === 0) {
+    return;
+  }
+
+  // Agentic beats: 如果LLM直接提供了 deliveryBeats，优先使用它来驱动节奏
+  const deliveryBeats = input.plan.deliveryBeats;
+  if (deliveryBeats && deliveryBeats.length > 0 && input.plan.typing.enabled) {
+    await runAgenticDeliveryTimeline({
+      plan: input.plan,
+      messages: input.messages,
+      deliveryBeats,
+      onTypingStart: input.onTypingStart,
+      onTypingStop: input.onTypingStop,
+      onMessage: input.onMessage,
+      sleep,
+      rng,
+    });
     return;
   }
 
@@ -168,6 +194,88 @@ export async function runChatDeliveryTimeline<
     const message = input.messages[index];
     await input.onMessage(message);
   }
+}
+
+/** Agentic delivery: LLM直接控制节奏，通过 pause beats 模拟真人"边想边发" */
+async function runAgenticDeliveryTimeline<TMessage extends TimelineMessage>(
+  input: {
+    plan: ChatReplyDeliveryPlan;
+    messages: TMessage[];
+    deliveryBeats: DeliveryPauseBeat[];
+    onTypingStart: (stage: TimelineTypingStage) => void | Promise<void>;
+    onTypingStop: (stage: TimelineTypingStage) => void | Promise<void>;
+    onMessage: (message: TMessage) => void | Promise<void>;
+    sleep: (durationMs: number) => Promise<void>;
+    rng: RandomSource;
+  },
+) {
+  const { plan, messages, deliveryBeats, onTypingStart, onTypingStop, onMessage, sleep, rng } = input;
+
+  let activeStage: TimelineTypingStage = 'reply';
+  let messageIndex = 0;
+
+  // 犹豫手势优先
+  if (plan.hesitationGesture === 'typing_then_cancel') {
+    activeStage = 'hesitation';
+    await onTypingStart(activeStage);
+    const hesitationPauseMs = plan.hesitationPauseMs ?? 0;
+    const visibleHesitationMs = Math.min(
+      900,
+      Math.max(320, Math.round(hesitationPauseMs * 0.4)),
+    );
+    await sleep(visibleHesitationMs);
+    await onTypingStop(activeStage);
+    await sleep(Math.max(0, hesitationPauseMs - visibleHesitationMs));
+    activeStage = 'reply';
+  }
+
+  await onTypingStart(activeStage);
+
+  // 遍历 beats：text 对应发送消息，pause 对应停顿
+  for (const beat of deliveryBeats) {
+    if (beat.kind === 'pause') {
+      // pause beat：停止typing，等待，然后重新开始typing
+      await onTypingStop(activeStage);
+      await sleep(clamp(beat.durationMs, 300, 8000));
+      activeStage = activeStage === 'reply' ? 'follow_up' : activeStage;
+      await onTypingStart(activeStage);
+      continue;
+    }
+
+    // text/sticker 消息发送
+    if (messageIndex >= messages.length) continue;
+    const message = messages[messageIndex];
+    messageIndex++;
+
+    await sleep(
+      computeTypingDuration(message.text ?? '', plan, {
+        isSticker: message.type === 'sticker',
+      }),
+    );
+    await onMessage(message);
+  }
+
+  // 如果 beats 处理完了还有剩余消息，用默认节奏发送
+  while (messageIndex < messages.length) {
+    const message = messages[messageIndex];
+    messageIndex++;
+
+    if (messageIndex > 1) {
+      await onTypingStop(activeStage);
+      await sleep(computeFollowUpPauseDuration(message.text ?? '', plan, rng));
+      activeStage = 'follow_up';
+      await onTypingStart(activeStage);
+    }
+
+    await sleep(
+      computeTypingDuration(message.text ?? '', plan, {
+        isSticker: message.type === 'sticker',
+      }),
+    );
+    await onMessage(message);
+  }
+
+  await onTypingStop(activeStage);
 }
 
 export function planChatReplyDelivery(input: {
@@ -224,6 +332,9 @@ export function planChatReplyDelivery(input: {
     availability: state.M_Availability,
     energy,
     rng,
+    activeHoursStart: context.activeHoursStart,
+    activeHoursEnd: context.activeHoursEnd,
+    now: context.now,
   });
   const shouldHesitate = resolveHesitationEnabled({
     behavior,
@@ -771,6 +882,9 @@ function resolveReadDelayMs(input: {
   availability: number;
   energy: number;
   rng: RandomSource;
+  activeHoursStart?: number | null;
+  activeHoursEnd?: number | null;
+  now?: Date;
 }) {
   const activityPenalty =
     input.currentActivity === 'working'
@@ -781,36 +895,74 @@ function resolveReadDelayMs(input: {
   const lowAvailabilityPenalty = Math.max(0, 0.45 - input.availability) * 1_800;
   const lowEnergyPenalty = input.energy < 0.3 ? 700 : 0;
 
+  // Phase 3: 作息感知延迟 — 如果当前时间在活跃时段外，延迟到下次活跃时段
+  let scheduleDelayMs = 0;
+  const now = input.now ?? new Date();
+  const currentHour = now.getHours();
+  const start = input.activeHoursStart ?? 8;
+  const end = input.activeHoursEnd ?? 23;
+
+  const isWithinActiveHours =
+    start <= end
+      ? currentHour >= start && currentHour <= end
+      : currentHour >= start || currentHour <= end;
+
+  if (!isWithinActiveHours && input.behavior !== 'IGNORE') {
+    // 计算到下次活跃的时间（小时→毫秒）
+    const hoursUntilActive =
+      start <= end
+        ? currentHour < start
+          ? start - currentHour
+          : 24 - currentHour + start
+        : currentHour > end && currentHour < start
+          ? start - currentHour
+          : 0;
+    // 至少延迟到下次活跃时段开始，加上随机缓冲（避免所有角色同时回复）
+    scheduleDelayMs = Math.max(
+      0,
+      hoursUntilActive * 60 * 60 * 1000 + randomInt(5, 35, input.rng) * 60 * 1000,
+    );
+  }
+
+  let baseDelayMs: number;
   switch (input.behavior) {
     case 'IGNORE':
-      return Math.round(
+      baseDelayMs = Math.round(
         randomInt(2_000, 5_000, input.rng) +
           activityPenalty +
           lowAvailabilityPenalty * 0.4,
       );
+      break;
     case 'BURST':
-      return randomInt(220, 900, input.rng);
+      baseDelayMs = randomInt(220, 900, input.rng);
+      break;
     case 'COLD':
-      return Math.round(
+      baseDelayMs = Math.round(
         randomInt(2_400, 6_600, input.rng) +
           activityPenalty +
           lowAvailabilityPenalty,
       );
+      break;
     case 'VULNERABLE':
-      return Math.round(
+      baseDelayMs = Math.round(
         randomInt(750, 1_850, input.rng) + lowEnergyPenalty * 0.4,
       );
+      break;
     case 'RETRACT':
-      return randomInt(650, 1_500, input.rng);
+      baseDelayMs = randomInt(650, 1_500, input.rng);
+      break;
     case 'NORMAL':
     default:
-      return Math.round(
+      baseDelayMs = Math.round(
         randomInt(650, 2_000, input.rng) +
           activityPenalty * 0.45 +
           lowAvailabilityPenalty * 0.3 +
           lowEnergyPenalty * 0.3,
       );
+      break;
   }
+
+  return baseDelayMs + scheduleDelayMs;
 }
 
 function resolveHesitationEnabled(input: {

@@ -139,11 +139,7 @@ const STRUCTURED_IMAGE_SHARE_KINDS = [
 
 const StructuredTextBeatSchema = z.object({
   kind: z.literal('text'),
-  text: z
-    .string()
-    .min(1)
-    .max(320)
-    .describe('一条真正发给用户的文本气泡。'),
+  text: z.string().min(1).max(320).describe('一条真正发给用户的文本气泡。'),
 });
 
 const StructuredStickerBeatSchema = z.object({
@@ -162,27 +158,42 @@ const StructuredStickerBeatSchema = z.object({
 
 const StructuredImageBeatSchema = z.object({
   kind: z.literal('image_generate'),
-  prompt: z
-    .string()
-    .min(8)
-    .max(320)
-    .describe('真正用于文生图的提示词。'),
-  caption: z
-    .string()
-    .min(1)
-    .max(40)
-    .optional()
-    .describe('可选的配文提示。'),
+  prompt: z.string().min(8).max(320).describe('真正用于文生图的提示词。'),
+  caption: z.string().min(1).max(40).optional().describe('可选的配文提示。'),
   shareKind: z
     .enum(STRUCTURED_IMAGE_SHARE_KINDS)
     .optional()
     .describe('这张图更像自拍、现场图、证明图还是氛围图。'),
 });
 
+const StructuredPauseBeatSchema = z.object({
+  kind: z.literal('pause'),
+  durationMs: z
+    .number()
+    .min(300)
+    .max(8000)
+    .describe('两个动作之间的停顿毫秒数，模拟真人打字、思考或反应的时间。'),
+  reason: z
+    .enum(['thinking', 'hesitating', 'reading', 'reacting', 'typing'])
+    .optional()
+    .describe('停顿原因，用于前端展示不同的typing状态文案。'),
+});
+
+const StructuredThinkBeatSchema = z.object({
+  kind: z.literal('think'),
+  text: z
+    .string()
+    .min(1)
+    .max(200)
+    .describe('角色的内心OS，不会发给用户，但会影响后续行为节奏和typing时长。'),
+});
+
 const StructuredReplyBeatSchema = z.discriminatedUnion('kind', [
   StructuredTextBeatSchema,
   StructuredStickerBeatSchema,
   StructuredImageBeatSchema,
+  StructuredPauseBeatSchema,
+  StructuredThinkBeatSchema,
 ]);
 
 export const StructuredReplyPlanSchema = z.object({
@@ -299,6 +310,38 @@ function sanitizeStructuredReplyBeats(
       continue;
     }
 
+    if (beat.kind === 'pause') {
+      const durationMs =
+        typeof beat.durationMs === 'number' && Number.isFinite(beat.durationMs)
+          ? clamp(Math.round(beat.durationMs), 300, 8000)
+          : 1200;
+      normalized.push({
+        kind: 'pause',
+        durationMs,
+        reason: [
+          'thinking',
+          'hesitating',
+          'reading',
+          'reacting',
+          'typing',
+        ].includes(beat.reason as string)
+          ? beat.reason
+          : undefined,
+      });
+      continue;
+    }
+
+    if (beat.kind === 'think') {
+      const text = beat.text?.trim().slice(0, 200);
+      if (text) {
+        normalized.push({
+          kind: 'think',
+          text,
+        });
+      }
+      continue;
+    }
+
     const prompt = beat.prompt?.trim();
     if (!prompt) {
       continue;
@@ -316,7 +359,7 @@ function sanitizeStructuredReplyBeats(
     });
   }
 
-  return normalized.slice(0, 6);
+  return normalized.slice(0, 8);
 }
 
 function deriveMessagesFromBeats(
@@ -342,6 +385,43 @@ function deriveMessagesFromBeats(
     .map((beat) => sanitizeStructuredMessageText(beat.text, behavior))
     .filter(Boolean)
     .slice(0, maxMessages);
+}
+
+export function extractDeliveryBeats(
+  beats: StructuredReplyBeat[],
+  behavior: ChatBehaviorMode,
+): StructuredReplyBeat[] {
+  const maxTextMessages =
+    behavior === 'IGNORE'
+      ? 0
+      : behavior === 'BURST'
+        ? 5
+        : behavior === 'ESSAY'
+          ? 1
+          : behavior === 'SILENT'
+            ? 1
+            : 2;
+
+  let textCount = 0;
+  const result: StructuredReplyBeat[] = [];
+
+  for (const beat of beats) {
+    if (beat.kind === 'text') {
+      if (textCount >= maxTextMessages) continue;
+      const text = sanitizeStructuredMessageText(beat.text, behavior);
+      if (text) {
+        result.push({ kind: 'text', text });
+        textCount++;
+      }
+    } else if (beat.kind === 'sticker' || beat.kind === 'image_generate') {
+      result.push(beat);
+    } else if (beat.kind === 'pause') {
+      result.push(beat);
+    }
+    // think beats are intentionally dropped from delivery pipeline
+  }
+
+  return result;
 }
 
 function sanitizeStructuredDeliveryCue(
@@ -579,7 +659,15 @@ export function buildStructuredReplyHistoryText(
     if (beat.kind === 'sticker') {
       return [`发送了一个表情包：${beat.label?.trim() || '表情包'}`];
     }
-    return [beat.caption?.trim() ? `发了一张图：${beat.caption.trim()}` : '发了一张图'];
+    if (beat.kind === 'image_generate') {
+      return [
+        beat.caption?.trim()
+          ? `发了一张图：${beat.caption.trim()}`
+          : '发了一张图',
+      ];
+    }
+
+    return [];
   });
 
   return parts.join(' ').slice(0, 320);

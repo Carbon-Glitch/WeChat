@@ -32,6 +32,7 @@ import {
   buildStructuredReplyTimingText,
   buildInitialNpcStateVector,
   extractStructuredReplyBeats,
+  normalizeStructuredReplyPlan,
   normalizeNpcStateVector,
 } from '../ai/npc-state-vector';
 import { WorldOwnerService } from '../auth/world-owner.service';
@@ -114,10 +115,10 @@ import {
   planChatReplyDelivery,
   resolveBuiltinStickerAttachment,
   splitReplyTextsForDelivery,
-  type ChatMoodTag,
   type CharacterOrchestrationTraits,
   type ChatOrchestrationContext,
   type ChatReplyDeliveryPlan,
+  type DeliveryPauseBeat,
 } from './chat-orchestration';
 
 type SendConversationMessageInput =
@@ -1536,6 +1537,8 @@ export class ChatService {
           replyModalities.imagePrompt,
         ),
       now: new Date(),
+      activeHoursStart: charEntity?.activeHoursStart ?? null,
+      activeHoursEnd: charEntity?.activeHoursEnd ?? null,
     };
     const orchestrationTraits: CharacterOrchestrationTraits = {
       name: effectiveProfile.name,
@@ -1552,12 +1555,31 @@ export class ChatService {
       context: orchestrationContext,
       traits: orchestrationTraits,
     });
+
+    // Agentic pause beats: 从LLM的 structuredPlan 中提取节奏控制
+    if (structuredReplyPlan?.beats) {
+      const pauseBeats: DeliveryPauseBeat[] = structuredReplyPlan.beats
+        .filter(
+          (beat): beat is Extract<StructuredReplyBeat, { kind: 'pause' }> =>
+            beat.kind === 'pause',
+        )
+        .map((beat) => ({
+          kind: 'pause' as const,
+          durationMs: beat.durationMs,
+          reason: beat.reason,
+        }));
+      if (pauseBeats.length > 0) {
+        replyDeliveryPlan.deliveryBeats = pauseBeats;
+      }
+    }
+
     const effectiveAssistantReplyText =
       replyDeliveryPlan.behavior === 'IGNORE' ||
       replyDeliveryPlan.behavior === 'SILENT'
         ? ''
         : normalizedAssistantReplyText;
-    orchestrationContext.replyText = replyTimingText || effectiveAssistantReplyText;
+    orchestrationContext.replyText =
+      replyTimingText || effectiveAssistantReplyText;
     const supplementalSticker = await this.resolveReplyStickerAttachment({
       plan: replyDeliveryPlan,
       behavior: replyDeliveryPlan.behavior,
@@ -1591,7 +1613,11 @@ export class ChatService {
     }
 
     const results: Message[] = [];
-    if (effectiveAssistantReplyText || supplementalSticker || plannedReplyBeats.length > 0) {
+    if (
+      effectiveAssistantReplyText ||
+      supplementalSticker ||
+      plannedReplyBeats.length > 0
+    ) {
       const assistantReply = await this.createAssistantReplyMessages({
         conversationId: convId,
         characterId: charId,
@@ -2086,6 +2112,10 @@ export class ChatService {
           continue;
         }
 
+        if (beat.kind !== 'image_generate') {
+          continue;
+        }
+
         if (!deferredImageReply) {
           deferredImageReply = {
             conversationId: input.conversationId,
@@ -2241,6 +2271,110 @@ export class ChatService {
       drafts,
       deferredImageReply,
     };
+  }
+
+  private async buildRelationshipStatePromptSection(input: {
+    ownerId: string;
+    character: CharacterEntity | null;
+    conversation: ConversationEntity;
+  }) {
+    if (!input.character) {
+      return null;
+    }
+
+    const friendship = await this.friendshipRepo.findOneBy({
+      ownerId: input.ownerId,
+      characterId: input.character.id,
+    });
+    const runtimeProfile =
+      (await this.characters.getRuntimeProfileFromCharacter(input.character)) ??
+      input.character.profile;
+    const openThreads =
+      runtimeProfile?.socialLedger?.unresolvedThreads
+        ?.map((thread) => thread.topic?.trim())
+        .filter(Boolean)
+        .slice(0, 3) ?? [];
+    const activeGoals =
+      runtimeProfile?.growthArc?.currentGoals
+        ?.map((goal) => goal.trim())
+        .filter(Boolean)
+        .slice(0, 3) ?? [];
+    const relationshipTags =
+      friendship?.tags?.map((tag) => tag.trim()).filter(Boolean) ?? [];
+    const relationshipAgeDays = friendship?.createdAt
+      ? Math.max(
+          0,
+          Math.floor(
+            (Date.now() - friendship.createdAt.getTime()) /
+              (1000 * 60 * 60 * 24),
+          ),
+        )
+      : null;
+
+    return [
+      '<relationship_runtime_snapshot>',
+      `- 关系定位：${input.character.relationship || runtimeProfile?.relationship || '好友'}`,
+      friendship?.status ? `- 好友状态：${friendship.status}` : '',
+      `- 亲密度：${friendship?.intimacyLevel ?? input.character.intimacyLevel ?? 0}/100`,
+      runtimeProfile?.growthArc?.currentStage
+        ? `- 关系阶段：${runtimeProfile.growthArc.currentStage}`
+        : '',
+      friendship?.remarkName?.trim()
+        ? `- 用户给你的备注：${friendship.remarkName.trim()}`
+        : '',
+      relationshipTags.length > 0
+        ? `- 用户给你打的标签：${relationshipTags.join('、')}`
+        : '',
+      friendship?.source?.trim()
+        ? `- 这段关系的来源：${friendship.source.trim()}`
+        : '',
+      relationshipAgeDays !== null
+        ? `- 成为好友时长：${relationshipAgeDays}天`
+        : '',
+      friendship?.lastInteractedAt
+        ? `- 关系侧最后互动时间：${friendship.lastInteractedAt.toISOString()}`
+        : '',
+      input.conversation.lastActivityAt
+        ? `- 会话最后活跃时间：${input.conversation.lastActivityAt.toISOString()}`
+        : '',
+      activeGoals.length > 0
+        ? `- 你最近在意的事：${activeGoals.join(' / ')}`
+        : '',
+      openThreads.length > 0
+        ? `- 还没收尾的话题：${openThreads.join(' / ')}`
+        : '',
+      '</relationship_runtime_snapshot>',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  private async resolvePlannedStickerAttachment(input: {
+    beat: Extract<StructuredReplyBeat, { kind: 'sticker' }>;
+    behavior?: ChatBehaviorMode;
+    currentActivity?: string | null;
+    replyText: string;
+  }) {
+    const stickerCatalog = await this.customStickersService.getStickerCatalog();
+    const mood = input.beat.mood;
+    const replyText = [input.beat.label?.trim() || '', input.replyText]
+      .filter(Boolean)
+      .join(' ');
+    const customMatch = findKeywordStickerMatch<CustomStickerRecord>({
+      mood,
+      replyText,
+      stickers: stickerCatalog.customStickers,
+    });
+    if (customMatch) {
+      return customMatch;
+    }
+
+    return resolveBuiltinStickerAttachment({
+      behavior: input.behavior ?? 'NORMAL',
+      mood,
+      replyText,
+      currentActivity: input.currentActivity,
+    });
   }
 
   private async resolveReplyStickerAttachment(input: {

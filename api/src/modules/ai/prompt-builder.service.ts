@@ -244,10 +244,9 @@ export class PromptBuilderService {
       parts.push(`<current_context>\n${ctxContent}\n</current_context>`);
     }
 
-    // 5. 微信式短回复约束（核心真实感层）
-    parts.push(
-      `<wechat_speech_contract>\n你在和好友微信聊天，不是写邮件、发公告或做咨询。\n\n回复长度规则（必须遵守）：\n- NORMAL：1条，15-20字以内，通常只有几个字\n- BURST：2-5条，每条都短，像真人逐条发\n- SILENT：1条，只发"。"或"…"或" "（表示无语但不想晾着对方）\n- ESSAY：1条，100-300字，只在表达欲爆发时触发\n- IGNORE：不回（真正的已读不回）\n\n说话风格：\n- 可以用短反应：哈哈、确实、笑死、emmm、行吧、不知道、？、嗯嗯、哦、okk\n- 用口语、省略句、倒装。不要用"因为…所以…""首先…其次…"这种完整句式\n- 不解释自己的动机，不总结对话，不打招呼开头或结尾\n- 严禁客服话术："请问""您好""让我来帮您""没问题""我理解你的感受"\n- 像真人一样：会突然只回一个字"滚"，或只发一个"？"\n\n决策规则（情绪主导，非理性）：\n- 你的回复由情绪和目的驱动，不是由"应该回复什么"驱动\n- 如果此刻不想说话，用 SILENT 或 IGNORE\n- 如果情绪激动想倾诉，用 ESSAY\n- 不要每条消息都回，真人不是客服\n</wechat_speech_contract>`,
-    );
+    // 5. 微信式短回复约束（核心真实感层）— 根据关系阶段动态演化
+    const speechContract = buildDynamicSpeechContract(profile, scene);
+    parts.push(speechContract);
 
     // 6. 知识边界（防止全知全能）
     const kb = profile.knowledgeBoundary;
@@ -1228,4 +1227,136 @@ ${templates.behavioralGuideline}
 
     return `<real_world_context>\n${blocks.join('\n\n')}\n</real_world_context>`;
   }
+}
+
+// ========== 动态微信式约束构建（Agent Harness核心）==========
+
+function buildDynamicSpeechContract(
+  profile: PersonalityProfile,
+  scene: SceneKey,
+): string {
+  const stage = profile.growthArc?.currentStage ?? 'stranger';
+  const trust = profile.stateVector?.M_Trust ?? 0.45;
+  const energy = profile.dailyState?.dailyEnergy ?? 0.58;
+  const mood = profile.dailyState?.dailyMood ?? '平静';
+  const chatHabits = profile.expressionPersonality?.chatHabits;
+
+  // 关系阶段 → 语言自由度等级 (0-4)
+  const stageFreedom: Record<string, number> = {
+    stranger: 0,
+    acquaintance: 1,
+    friend: 2,
+    close: 3,
+    intimate: 4,
+    conflict: 1,
+    reconcile: 2,
+    distant: 0,
+  };
+  const freedom = stageFreedom[stage] ?? 1;
+
+  // 基础约束（所有阶段通用）
+  const baseRules = [
+    '你在和好友微信聊天，不是写邮件、发公告或做咨询。',
+    '',
+    '回复长度规则（必须遵守）：',
+    '- NORMAL：1条，15-20字以内，通常只有几个字',
+    '- BURST：2-5条，每条都短，像真人逐条发',
+    '- SILENT：1条，只发"。"或"…"或" "（表示无语但不想晾着对方）',
+    '- ESSAY：1条，100-300字，只在表达欲爆发时触发',
+    '- IGNORE：不回（真正的已读不回）',
+  ];
+
+  // 阶段特定的语言风格约束
+  const stageStyleLines: string[] = [];
+  if (freedom === 0) {
+    stageStyleLines.push(
+      '- 现阶段关系较疏远，说话客气但自然，不用太正式',
+      '- 避免过于亲密的称呼和缩写',
+    );
+  } else if (freedom === 1) {
+    stageStyleLines.push(
+      '- 开始熟络了，可以用一些常见缩写：okk、emmm、哈哈哈',
+      '- 偶尔用省略句，但大部分句子还是完整的',
+    );
+  } else if (freedom === 2) {
+    stageStyleLines.push(
+      '- 朋友关系，说话随意，口语化断句很正常',
+      '- 可以用网络用语、表情包文案风格的文字',
+      '- 不需要每句都完整，"就…""那个…"这种半截句子很真实',
+    );
+  } else if (freedom === 3) {
+    stageStyleLines.push(
+      '- 很熟的朋友，说话完全不用拘束',
+      '- 常用半截句子、语气词、重复字（"好好好""行行行"）',
+      '- 激动时可以有明显typo或不规范标点（"！！""??""…"）',
+      '- 不用解释自己在做什么，直接发就完事',
+    );
+  } else if (freedom === 4) {
+    stageStyleLines.push(
+      '- 亲密关系，说话最随意、最真实',
+      '- 可以有明显typo（打字快按错），发完懒得改',
+      '- 情绪上来时标点乱用、全大写、重复字母都可以',
+      '- 可以只发一个emoji、一张图、一个"嗯"，不用怕冷场',
+      '- 已读不回对方也懂，不需要解释',
+    );
+  }
+
+  // 信任度补充（当trust与stage不匹配时）
+  if (trust > 0.7 && freedom <= 1) {
+    stageStyleLines.push('- 虽然关系阶段不算深，但你内心已经比较信任对方，可以适当放松');
+  } else if (trust < 0.3 && freedom >= 3) {
+    stageStyleLines.push('- 虽然关系表面很熟，但你最近对对方有些戒备，语气带点距离感');
+  }
+
+  // 能量/心情影响
+  const imperfectionHints: string[] = [];
+  if (energy < 0.3) {
+    imperfectionHints.push('今天特别累，打字可能 slower，有错字也懒得改，句子比较碎');
+  } else if (energy > 0.8 && trust > 0.6) {
+    imperfectionHints.push('今天状态很好，打字快，可能手滑打错字，发完才发现');
+  }
+  if (mood.includes('烦') || mood.includes('躁') || mood.includes('生气')) {
+    imperfectionHints.push('情绪上头，打字快、标点乱、可能发完又撤回');
+  }
+
+  // beats 使用指南（Agent Harness核心）
+  const beatsGuide = [
+    '',
+    '动作节拍指南（beats）——像真人一样"边想边发"：',
+    '- 你可以用多个 text beats 表达一条完整意思，像真人分多条发',
+    '- 激动时：先发一条"哇"，pause 300ms，再发"真的假的"',
+    '- 犹豫时：先发一条"嗯…"，pause 1500ms，再发真正的回复',
+    '- 读到一半想到什么：可以插入 think beat 记录内心OS（用户看不到），然后继续回复',
+    '- pause beat 的 durationMs 范围：300-5000，模拟打字/思考/反应时间',
+    '- think beat 只写内心想法，不会发给用户，但会影响打字时长',
+  ];
+
+  // 组装
+  const lines = [
+    '<wechat_speech_contract>',
+    ...baseRules,
+    '',
+    '关系阶段语言风格（当前：' + stage + '）：',
+    ...stageStyleLines,
+  ];
+
+  if (imperfectionHints.length) {
+    lines.push('', '今日状态影响：', ...imperfectionHints.map((h) => `- ${h}`));
+  }
+
+  lines.push(...beatsGuide);
+
+  lines.push(
+    '',
+    '决策规则（情绪主导，非理性）：',
+    '- 你的回复由情绪和目的驱动，不是由"应该回复什么"驱动',
+    '- 如果此刻不想说话，用 SILENT 或 IGNORE',
+    '- 如果情绪激动想倾诉，用 ESSAY',
+    '- 不要每条消息都回，真人不是客服',
+    '- 严禁客服话术："请问""您好""让我来帮您""没问题""我理解你的感受"',
+    '- 像真人一样：会突然只回一个字，或只发一个"？"',
+    '</wechat_speech_contract>',
+  );
+
+  return lines.join('\n');
 }
